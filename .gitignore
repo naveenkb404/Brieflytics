@@ -1,0 +1,7 @@
+# Vite cache
+.vite/
+
+# All environment files
+.env
+.env.*
+!.env.example
