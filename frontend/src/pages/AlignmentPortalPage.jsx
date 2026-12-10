@@ -11,6 +11,9 @@ import {
   AlertTriangle,
   XCircle,
   ArrowRight,
+  Link2,
+  Copy,
+  Check,
 } from 'lucide-react';
 import {
   PageHeader,
@@ -22,108 +25,144 @@ import {
 } from '../components/ui';
 import { useBrief } from '../context/BriefContext';
 import { useToast } from '../context/ToastContext';
+import { apiFetch } from '../lib/api';
 
 const AGREEMENT_STATUSES = [
-  { label: 'Awaiting Clarification', variant: 'amber' },
-  { label: 'Ready for Review', variant: 'cyan' },
-  { label: 'Changes Requested', variant: 'rose' },
-  { label: 'Agreed', variant: 'emerald' },
-];
-
-const INITIAL_VERSIONS = [
-  {
-    version: 'v1.0',
-    timestamp: 'Initial Extraction',
-    author: 'BriefReady Engine',
-    status: 'Awaiting Clarification',
-    summary: '7 confirmed requirements extracted; 3 unclear phrases and 5 missing decisions flagged.',
-  },
+  { label: 'awaiting_clarification', display: 'Awaiting Clarification', variant: 'amber' },
+  { label: 'ready_for_review', display: 'Ready for Review', variant: 'cyan' },
+  { label: 'changes_requested', display: 'Changes Requested', variant: 'rose' },
+  { label: 'agreed', display: 'Agreed', variant: 'emerald' },
 ];
 
 export function AlignmentPortalPage() {
-  const { analysis, briefDoc, questions } = useBrief();
+  const { activeProject, analysis, briefDoc, questions } = useBrief();
   const { showToast } = useToast();
 
-  const [viewMode, setViewMode] = useState('client'); // 'client' | 'developer'
-  const [agreementStatus, setAgreementStatus] = useState(() => {
-    try {
-      return localStorage.getItem('briefready_alignment_status') || 'Awaiting Clarification';
-    } catch {
-      return 'Awaiting Clarification';
-    }
-  });
-  const [responses, setResponses] = useState(() => {
-    try {
-      const saved = localStorage.getItem('briefready_client_responses');
-      return saved ? JSON.parse(saved) : {};
-    } catch {
-      return {};
-    }
-  });
-  const [versions, setVersions] = useState(() => {
-    try {
-      const saved = localStorage.getItem('briefready_alignment_versions');
-      return saved ? JSON.parse(saved) : INITIAL_VERSIONS;
-    } catch {
-      return INITIAL_VERSIONS;
-    }
-  });
+  const [viewMode, setViewMode] = useState('client');
+  const [alignments, setAlignments] = useState([]);
+  const [versions, setVersions] = useState([]);
+  const [shareToken, setShareToken] = useState('');
+  const [copiedToken, setCopiedToken] = useState(false);
+  const [responses, setResponses] = useState({});
   const [submitting, setSubmitting] = useState(false);
+  const [creatingLink, setCreatingLink] = useState(false);
 
   useEffect(() => {
-    try {
-      localStorage.setItem('briefready_alignment_status', agreementStatus);
-    } catch {
-      // ignore
-    }
-  }, [agreementStatus]);
+    if (!activeProject?.id) return;
+    let active = true;
+    apiFetch(`/api/v1/projects/${activeProject.id}/alignment`)
+      .then((res) => {
+        if (!active) return;
+        setAlignments(res?.alignments || []);
+        setVersions(res?.versions || []);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [activeProject?.id]);
 
-  useEffect(() => {
-    try {
-      localStorage.setItem('briefready_client_responses', JSON.stringify(responses));
-    } catch {
-      // ignore
-    }
-  }, [responses]);
+  if (!activeProject?.id || !briefDoc?.id) {
+    return (
+      <GlassCard className="space-y-4 py-10 text-center">
+        <h2 className="text-lg font-semibold text-white">No Active Project Brief</h2>
+        <p className="text-sm text-slate-400">
+          Analyze a project request first to open the Client Alignment Portal.
+        </p>
+        <Link to="/workspace" className="inline-block">
+          <Button variant="primary">Create New Brief</Button>
+        </Link>
+      </GlassCard>
+    );
+  }
 
-  useEffect(() => {
-    try {
-      localStorage.setItem('briefready_alignment_versions', JSON.stringify(versions));
-    } catch {
-      // ignore
-    }
-  }, [versions]);
+  const latestAlignment = alignments[0] || null;
+  const currentStatusKey = latestAlignment?.status || 'awaiting_clarification';
+  const currentStatusMeta =
+    AGREEMENT_STATUSES.find((s) => s.label === currentStatusKey) || AGREEMENT_STATUSES[0];
 
-  const confirmedReqs = (analysis.requirements || []).filter((r) => r.status === 'confirmed');
-  const unclearReqs = (analysis.requirements || []).filter((r) => r.status === 'unclear');
-  const missingReqs = (analysis.requirements || []).filter((r) => r.status === 'missing');
+  const confirmedReqs = (analysis?.requirements || []).filter((r) => r.status === 'confirmed');
+  const unclearReqs = (analysis?.requirements || []).filter((r) => r.status === 'unclear');
+  const missingReqs = (analysis?.requirements || []).filter((r) => r.status === 'missing');
   const answeredCount = Object.values(responses).filter((v) => v && v.trim().length > 0).length;
 
-  const currentStatusMeta =
-    AGREEMENT_STATUSES.find((s) => s.label === agreementStatus) || AGREEMENT_STATUSES[0];
+  const handleGenerateShareLink = async () => {
+    if (creatingLink) return;
+    setCreatingLink(true);
+    try {
+      const res = await apiFetch(`/api/v1/projects/${activeProject.id}/alignment`, {
+        method: 'POST',
+        body: { brief_id: briefDoc.id, expires_in_days: 7, revoke_existing: true },
+      });
+      setShareToken(res.share_token);
+      setAlignments((prev) => [res.alignment, ...prev]);
+      showToast('Secure share link generated (token hashed in PostgreSQL).', 'success');
+    } catch (err) {
+      showToast(err.message || 'Failed to generate alignment link.', 'warning');
+    } finally {
+      setCreatingLink(false);
+    }
+  };
 
-  const handleSubmitClarification = (e) => {
+  const handleCopyToken = async () => {
+    if (!shareToken) return;
+    try {
+      await navigator.clipboard.writeText(shareToken);
+    } catch {
+      // ignore
+    }
+    setCopiedToken(true);
+    showToast('Share token copied to clipboard.', 'success');
+    setTimeout(() => setCopiedToken(false), 2000);
+  };
+
+  const handleSubmitClarification = async (e) => {
     e.preventDefault();
     if (answeredCount === 0) {
       showToast('Please enter at least one clarification response before submitting.', 'warning');
       return;
     }
     setSubmitting(true);
-    setTimeout(() => {
-      const nextStatus = 'Ready for Review';
-      const nextVersionNum = `v1.${versions.length}`;
-      const newEntry = {
-        version: nextVersionNum,
-        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        author: viewMode === 'client' ? 'Client Stakeholder (Demo)' : 'Developer Lead',
-        status: nextStatus,
-        summary: `Submitted ${answeredCount} clarification response(s) for scope review.`,
-      };
-      setAgreementStatus(nextStatus);
-      setVersions((prev) => [newEntry, ...prev]);
+    try {
+      let tokenToUse = shareToken;
+      if (!tokenToUse) {
+        const created = await apiFetch(`/api/v1/projects/${activeProject.id}/alignment`, {
+          method: 'POST',
+          body: { brief_id: briefDoc.id, expires_in_days: 7, revoke_existing: true },
+        });
+        tokenToUse = created.share_token;
+        setShareToken(tokenToUse);
+      }
+
+      const payloadResponses = Object.entries(responses)
+        .filter(([, text]) => text && text.trim())
+        .map(([questionId, text]) => ({
+          question_id: questionId,
+          response_text: text.trim(),
+        }));
+
+      await apiFetch(`/api/v1/alignment/${tokenToUse}/responses`, {
+        method: 'POST',
+        body: { responses: payloadResponses },
+      });
+
+      await apiFetch(`/api/v1/alignment/${tokenToUse}/submit`, {
+        method: 'POST',
+        body: {
+          status: 'ready_for_review',
+          notes: `Submitted ${payloadResponses.length} clarification response(s).`,
+        },
+      });
+
+      const refreshed = await apiFetch(`/api/v1/projects/${activeProject.id}/alignment`);
+      setAlignments(refreshed?.alignments || []);
+      setVersions(refreshed?.versions || []);
+      showToast('Clarifications saved to PostgreSQL — status set to Ready for Review.', 'success');
+    } catch (err) {
+      showToast(err.message || 'Failed to submit clarifications.', 'warning');
+    } finally {
       setSubmitting(false);
-      showToast(`Clarifications submitted (${nextVersionNum}) — status set to Ready for Review.`, 'success');
-    }, 800);
+    }
   };
 
   return (
@@ -131,38 +170,60 @@ export function AlignmentPortalPage() {
       <PageHeader
         eyebrow="Shared Alignment Portal"
         title="Client Alignment & Scope Review"
-        description="Collaborate with stakeholders to resolve open questions and track versioned scope sign-off before development begins."
+        description="Generate secure share tokens, collect stakeholder responses, and track versioned scope sign-off in PostgreSQL."
         actions={
-          <div className="flex items-center rounded-xl border border-white/10 bg-white/[0.04] p-1">
-            <button
-              type="button"
-              onClick={() => setViewMode('client')}
-              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-all ${
-                viewMode === 'client'
-                  ? 'bg-cyan-400/20 text-cyan-200 border border-cyan-400/35'
-                  : 'text-slate-400 hover:text-white'
-              }`}
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              icon={creatingLink ? Loader2 : Link2}
+              onClick={handleGenerateShareLink}
+              disabled={creatingLink}
             >
-              <Users className="h-3.5 w-3.5" />
-              <span>Demo Client View</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('developer')}
-              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-all ${
-                viewMode === 'developer'
-                  ? 'bg-indigo-500/25 text-indigo-200 border border-indigo-400/35'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              <Code2 className="h-3.5 w-3.5" />
-              <span>Developer View</span>
-            </button>
+              {creatingLink ? 'Generating...' : 'Generate Share Token'}
+            </Button>
+            <div className="flex items-center rounded-xl border border-white/10 bg-white/[0.04] p-1">
+              <button
+                type="button"
+                onClick={() => setViewMode('client')}
+                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-all ${
+                  viewMode === 'client'
+                    ? 'bg-cyan-400/20 text-cyan-200 border border-cyan-400/35'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                <Users className="h-3.5 w-3.5" />
+                <span>Client View</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('developer')}
+                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-all ${
+                  viewMode === 'developer'
+                    ? 'bg-indigo-500/25 text-indigo-200 border border-indigo-400/35'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                <Code2 className="h-3.5 w-3.5" />
+                <span>Developer View</span>
+              </button>
+            </div>
           </div>
         }
       />
 
-      {/* Non-Binding Legal Notice */}
+      {shareToken && (
+        <GlassCard padding="sm" className="flex flex-wrap items-center justify-between gap-3 border-cyan-400/30 bg-cyan-500/[0.06]">
+          <div className="text-xs text-cyan-100">
+            <strong>Active Share Token (shown once):</strong>{' '}
+            <code className="rounded bg-black/30 px-2 py-0.5 text-cyan-300">{shareToken}</code>
+          </div>
+          <Button variant="secondary" size="sm" icon={copiedToken ? Check : Copy} onClick={handleCopyToken}>
+            {copiedToken ? 'Copied' : 'Copy Token'}
+          </Button>
+        </GlassCard>
+      )}
+
       <GlassCard padding="sm" className="flex flex-wrap items-center justify-between gap-3 border-amber-400/25 bg-amber-500/[0.05]">
         <div className="flex items-center gap-2.5 text-xs text-amber-200">
           <ShieldAlert className="h-4 w-4 shrink-0 text-amber-400" />
@@ -170,10 +231,9 @@ export function AlignmentPortalPage() {
             <strong>Non-Binding Alignment Record:</strong> Status updates and scope confirmations in this portal are for project alignment only and do not constitute a legally binding contract.
           </span>
         </div>
-        <Badge variant={currentStatusMeta.variant}>{agreementStatus}</Badge>
+        <Badge variant={currentStatusMeta.variant}>{currentStatusMeta.display}</Badge>
       </GlassCard>
 
-      {/* Project Summary & Agreement Status */}
       <div className="grid gap-6 lg:grid-cols-12">
         <GlassCard className="lg:col-span-8 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -181,45 +241,13 @@ export function AlignmentPortalPage() {
               <p className="text-xs font-semibold uppercase tracking-wider text-cyan-400">
                 Active Project Brief
               </p>
-              <h2 className="text-lg font-bold text-white">Fitness Studio Website</h2>
+              <h2 className="text-lg font-bold text-white">{activeProject.project_name}</h2>
             </div>
-            <Badge variant={currentStatusMeta.variant}>{agreementStatus}</Badge>
+            <Badge variant={currentStatusMeta.variant}>{currentStatusMeta.display}</Badge>
           </div>
-
-          <p className="text-sm leading-relaxed text-slate-300">
-            {briefDoc.projectOverview}
-          </p>
-
-          {/* Status Selector (Developer View or Demo Control) */}
-          <div className="border-t border-white/[0.06] pt-4 space-y-2">
-            <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-              {viewMode === 'developer'
-                ? 'Developer Scope Review Status Control'
-                : 'Current Alignment Status'}
-            </p>
-            <div className="flex flex-wrap gap-2">
-              {AGREEMENT_STATUSES.map((st) => (
-                <button
-                  key={st.label}
-                  type="button"
-                  onClick={() => {
-                    setAgreementStatus(st.label);
-                    showToast(`Agreement status updated to "${st.label}".`, 'info');
-                  }}
-                  className={`cursor-pointer rounded-full border px-3 py-1 text-xs font-medium transition-all ${
-                    agreementStatus === st.label
-                      ? 'border-cyan-400/60 bg-cyan-400/20 text-white ring-2 ring-cyan-400/30'
-                      : 'border-white/10 bg-white/[0.03] text-slate-400 hover:text-white'
-                  }`}
-                >
-                  {st.label}
-                </button>
-              ))}
-            </div>
-          </div>
+          <p className="text-sm leading-relaxed text-slate-300">{briefDoc.projectOverview}</p>
         </GlassCard>
 
-        {/* Scope Review Summary */}
         <GlassCard className="lg:col-span-4 space-y-4">
           <h2 className="text-base font-semibold text-white">Scope Review Summary</h2>
           <div className="space-y-2.5 text-sm">
@@ -241,12 +269,6 @@ export function AlignmentPortalPage() {
               </span>
               <span className="font-semibold text-white">{missingReqs.length}</span>
             </div>
-            <div className="flex items-center justify-between rounded-xl border border-white/[0.06] bg-white/[0.02] px-3 py-2">
-              <span className="text-slate-300">Client Responses</span>
-              <span className="font-semibold text-cyan-300">
-                {answeredCount}/{questions.length}
-              </span>
-            </div>
           </div>
           <Link to="/sow" className="block pt-1">
             <Button variant="secondary" size="sm" rightIcon={ArrowRight} className="w-full group">
@@ -256,7 +278,6 @@ export function AlignmentPortalPage() {
         </GlassCard>
       </div>
 
-      {/* Confirmed / Unclear / Missing Breakdown */}
       <div className="grid gap-5 md:grid-cols-3">
         <GlassCard className="space-y-3">
           <StatusBadge status="confirmed" count={confirmedReqs.length} />
@@ -294,17 +315,14 @@ export function AlignmentPortalPage() {
         </GlassCard>
       </div>
 
-      {/* Client Clarification Response Form */}
       <GlassCard className="space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] pb-4">
           <div>
-            <h2 className="text-base font-semibold text-white">
-              Questions Requiring Client Input
-            </h2>
+            <h2 className="text-base font-semibold text-white">Questions Requiring Client Input</h2>
             <p className="text-xs text-slate-400">
               {viewMode === 'client'
-                ? 'Provide your answers below and submit to update the project scope review.'
-                : 'Previewing client response fields. Switch to Demo Client View to simulate client submission.'}
+                ? 'Provide your answers below and submit to persist responses and create a new scope version.'
+                : 'Previewing client response fields.'}
             </p>
           </div>
           <Badge variant="cyan">{answeredCount} answered</Badge>
@@ -312,21 +330,10 @@ export function AlignmentPortalPage() {
 
         <form onSubmit={handleSubmitClarification} className="space-y-4">
           <div className="grid gap-4 md:grid-cols-2">
-            {questions.slice(0, 6).map((q) => (
-              <div
-                key={q.id}
-                className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-4 space-y-2.5"
-              >
+            {questions.map((q) => (
+              <div key={q.id} className="space-y-2.5 rounded-xl border border-white/[0.06] bg-white/[0.02] p-4">
                 <div className="flex items-center justify-between gap-2">
-                  <Badge
-                    variant={
-                      q.priority === 'High'
-                        ? 'rose'
-                        : q.priority === 'Medium'
-                        ? 'amber'
-                        : 'cyan'
-                    }
-                  >
+                  <Badge variant={q.priority === 'High' ? 'rose' : q.priority === 'Medium' ? 'amber' : 'cyan'}>
                     {q.priority} Priority
                   </Badge>
                   <span className="text-[11px] text-slate-500">{q.relatedRequirement}</span>
@@ -336,9 +343,7 @@ export function AlignmentPortalPage() {
                   rows={2}
                   placeholder="Enter client clarification (leave blank if still To be confirmed)..."
                   value={responses[q.id] || ''}
-                  onChange={(e) =>
-                    setResponses((prev) => ({ ...prev, [q.id]: e.target.value }))
-                  }
+                  onChange={(e) => setResponses((prev) => ({ ...prev, [q.id]: e.target.value }))}
                 />
               </div>
             ))}
@@ -349,7 +354,7 @@ export function AlignmentPortalPage() {
               type="submit"
               variant="primary"
               size="lg"
-              disabled={submitting}
+              disabled={submitting || questions.length === 0}
               icon={submitting ? Loader2 : Send}
               className={submitting ? '[&_svg:first-child]:animate-spin' : ''}
             >
@@ -359,31 +364,37 @@ export function AlignmentPortalPage() {
         </form>
       </GlassCard>
 
-      {/* Versioned Scope Review History */}
       <GlassCard className="space-y-4">
         <div className="flex items-center gap-2 text-white">
           <History className="h-4 w-4 text-indigo-400" />
           <h2 className="text-base font-semibold">Versioned Scope Review Log</h2>
         </div>
 
-        <div className="space-y-2.5">
-          {versions.map((ver) => (
-            <div
-              key={ver.version}
-              className="flex flex-col gap-2 rounded-xl border border-white/[0.06] bg-white/[0.02] p-3.5 sm:flex-row sm:items-center sm:justify-between"
-            >
-              <div className="space-y-1">
-                <div className="flex items-center gap-2">
-                  <Badge variant="indigo">{ver.version}</Badge>
-                  <span className="text-xs font-semibold text-white">{ver.author}</span>
-                  <span className="text-xs text-slate-500">• {ver.timestamp}</span>
+        {versions.length === 0 ? (
+          <p className="text-xs text-slate-400">No scope versions recorded yet.</p>
+        ) : (
+          <div className="space-y-2.5">
+            {versions.map((ver) => (
+              <div
+                key={ver.id}
+                className="flex flex-col gap-2 rounded-xl border border-white/[0.06] bg-white/[0.02] p-3.5 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <Badge variant="indigo">v{ver.version_number}.0</Badge>
+                    <span className="text-xs text-slate-400">
+                      {new Date(ver.created_at).toLocaleString()}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-300">
+                    {ver.version_snapshot?.notes || ver.version_snapshot?.project_overview || 'Scope snapshot'}
+                  </p>
                 </div>
-                <p className="text-xs text-slate-300">{ver.summary}</p>
+                <Badge variant="cyan">{ver.version_snapshot?.alignment_status || 'snapshot'}</Badge>
               </div>
-              <Badge variant="cyan">{ver.status}</Badge>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        )}
       </GlassCard>
     </div>
   );

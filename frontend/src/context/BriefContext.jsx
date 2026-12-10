@@ -1,463 +1,408 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { apiFetch } from '../lib/api';
+import { useAuth } from './AuthContext';
 
 export const FITNESS_SAMPLE_REQUEST =
   'Build a modern website for our fitness studio. We need a homepage, membership plans, trainer profiles and a contact page. The website should be mobile-friendly. We will provide the logo, but we need help with the website content. We want it completed as quickly as possible.';
 
-const DEFAULT_REQUIREMENTS = [
-  // CONFIRMED (7)
-  {
-    id: 'req-c1',
-    status: 'confirmed',
-    title: 'Website development',
-    category: 'Core Scope',
-    sourcePhrase: 'Build a modern website for our fitness studio.',
-    explanation: 'Client explicitly requested a new website for their fitness studio.',
-    resolutionValue: 'Confirmed in request',
-  },
-  {
-    id: 'req-c2',
-    status: 'confirmed',
-    title: 'Homepage',
-    category: 'Pages',
-    sourcePhrase: 'We need a homepage,',
-    explanation: 'Homepage is explicitly listed as a required page.',
-    resolutionValue: 'Confirmed in request',
-  },
-  {
-    id: 'req-c3',
-    status: 'confirmed',
-    title: 'Membership plans',
-    category: 'Pages',
-    sourcePhrase: 'membership plans,',
-    explanation: 'A dedicated membership plans section or page is explicitly requested.',
-    resolutionValue: 'Confirmed in request',
-  },
-  {
-    id: 'req-c4',
-    status: 'confirmed',
-    title: 'Trainer profiles',
-    category: 'Pages',
-    sourcePhrase: 'trainer profiles',
-    explanation: 'Trainer profiles page or section is explicitly requested.',
-    resolutionValue: 'Confirmed in request',
-  },
-  {
-    id: 'req-c5',
-    status: 'confirmed',
-    title: 'Contact page',
-    category: 'Pages',
-    sourcePhrase: 'and a contact page.',
-    explanation: 'Contact page is explicitly listed in the required pages.',
-    resolutionValue: 'Confirmed in request',
-  },
-  {
-    id: 'req-c6',
-    status: 'confirmed',
-    title: 'Mobile-friendly requirement',
-    category: 'Responsiveness',
-    sourcePhrase: 'The website should be mobile-friendly.',
-    explanation: 'Responsive mobile support is explicitly stated.',
-    resolutionValue: 'Confirmed in request',
-  },
-  {
-    id: 'req-c7',
-    status: 'confirmed',
-    title: 'Client provides logo',
-    category: 'Brand Assets',
-    sourcePhrase: 'We will provide the logo,',
-    explanation: 'Client confirmed they will supply the studio logo.',
-    resolutionValue: 'Confirmed in request',
-  },
-
-  // UNCLEAR (3)
-  {
-    id: 'req-u1',
-    status: 'unclear',
-    title: '"Modern website"',
-    category: 'Design Direction',
-    sourcePhrase: 'Build a modern website for our fitness studio.',
-    explanation:
-      'Visual style, layout references, color palette, and interactive expectations are not defined. To be confirmed.',
-    resolutionValue: 'To be confirmed',
-  },
-  {
-    id: 'req-u2',
-    status: 'unclear',
-    title: '"As quickly as possible"',
-    category: 'Timeline',
-    sourcePhrase: 'We want it completed as quickly as possible.',
-    explanation:
-      'Urgency is expressed, but no concrete launch date or milestone schedule is specified. To be confirmed.',
-    resolutionValue: 'To be confirmed',
-  },
-  {
-    id: 'req-u3',
-    status: 'unclear',
-    title: '"Help with website content"',
-    category: 'Content',
-    sourcePhrase: 'but we need help with the website content.',
-    explanation:
-      'Unclear whether the team is responsible for full copywriting, editing client drafts, or sourcing photography. To be confirmed.',
-    resolutionValue: 'To be confirmed',
-  },
-
-  // MISSING (5)
-  {
-    id: 'req-m1',
-    status: 'missing',
-    title: 'Exact deadline',
-    category: 'Timeline',
-    sourcePhrase: null,
-    explanation:
-      'No specific target launch date, event tie-in, or milestone schedule has been provided. To be confirmed.',
-    resolutionValue: 'To be confirmed',
-  },
-  {
-    id: 'req-m2',
-    status: 'missing',
-    title: 'Budget',
-    category: 'Commercials',
-    sourcePhrase: null,
-    explanation:
-      'No project budget range, payment structure, or cost ceiling was mentioned in the request. To be confirmed.',
-    resolutionValue: 'To be confirmed',
-  },
-  {
-    id: 'req-m3',
-    status: 'missing',
-    title: 'Hosting responsibility',
-    category: 'Infrastructure',
-    sourcePhrase: null,
-    explanation:
-      'The request does not state who will purchase, configure, and maintain domain and web hosting. To be confirmed.',
-    resolutionValue: 'To be confirmed',
-  },
-  {
-    id: 'req-m4',
-    status: 'missing',
-    title: 'Number of revisions',
-    category: 'Delivery Terms',
-    sourcePhrase: null,
-    explanation:
-      'No limit on design or content revision rounds has been agreed upon. To be confirmed.',
-    resolutionValue: 'To be confirmed',
-  },
-  {
-    id: 'req-m5',
-    status: 'missing',
-    title: 'Final approval criteria',
-    category: 'Governance',
-    sourcePhrase: null,
-    explanation:
-      'Sign-off stakeholders and acceptance criteria for launch readiness have not been provided. To be confirmed.',
-    resolutionValue: 'To be confirmed',
-  },
-];
-
-const STORAGE_KEYS = {
-  REQUEST: 'briefready_request_text',
-  ANALYSIS: 'briefready_analysis_data',
-  BRIEF_DOC: 'briefready_brief_document',
-  DELIVERABLES: 'briefready_deliverables',
-  QUESTIONS: 'briefready_client_questions',
+const EMPTY_BRIEF_DOC = {
+  id: null,
+  projectOverview: '',
+  projectObjectives: '',
+  confirmedDeliverables: '',
+  featuresAndRequirements: '',
+  contentResponsibilities: '',
+  technicalConstraints: '',
+  timeline: '',
+  scopeBoundaries: '',
+  definitionOfDone: '',
+  unresolvedDecisions: '',
 };
-
-export const DEFAULT_BRIEF_DOCUMENT = {
-  projectOverview:
-    'Design and build a mobile-friendly website for a fitness studio, covering core informational and membership pages with a client-provided logo.',
-  projectObjectives:
-    'Establish an online presence for the fitness studio, present membership plans and trainer profiles clearly, and provide a contact page for prospective members.',
-  confirmedDeliverables:
-    '• Website development\n• Homepage\n• Membership plans page/section\n• Trainer profiles page/section\n• Contact page\n• Mobile-friendly responsive layout\n• Integration of client-provided studio logo',
-  featuresAndRequirements:
-    '• Responsive web layout optimized for mobile and desktop viewports\n• Dedicated sections/pages for Homepage, Membership Plans, Trainer Profiles, and Contact',
-  contentResponsibilities:
-    '• Logo: Client will provide the studio logo.\n• Website copy & imagery: To be confirmed (client requested help with website content; exact copywriting scope not yet defined).',
-  technicalConstraints:
-    '• Mobile-friendly requirement confirmed.\n• Hosting provider, CMS/tech stack preferences, and third-party integrations: To be confirmed.',
-  timeline:
-    '• Client requested completion "as quickly as possible".\n• Exact target launch date and milestone schedule: To be confirmed.',
-  scopeBoundaries:
-    '• Included (Confirmed): Homepage, Membership plans, Trainer profiles, Contact page, mobile-friendly design.\n• Excluded / Unresolved: Budget cap, revision limits, hosting management, and additional integrations (To be confirmed).',
-  definitionOfDone:
-    '• All confirmed pages implemented and responsive on mobile.\n• Client-provided logo integrated.\n• Final approval criteria and sign-off stakeholders: To be confirmed.',
-  unresolvedDecisions:
-    '• Visual style for "modern website": To be confirmed\n• Exact launch deadline: To be confirmed\n• Approved project budget: To be confirmed\n• Website content creation responsibility: To be confirmed\n• Hosting responsibility: To be confirmed\n• Number of revisions: To be confirmed\n• Final approval criteria: To be confirmed',
-};
-
-export const DEFAULT_DELIVERABLES = [
-  { id: 'del-1', label: 'Website development setup & architecture', done: false, unresolved: false },
-  { id: 'del-2', label: 'Homepage design & implementation', done: false, unresolved: false },
-  { id: 'del-3', label: 'Membership plans page / section', done: false, unresolved: false },
-  { id: 'del-4', label: 'Trainer profiles page / section', done: false, unresolved: false },
-  { id: 'del-5', label: 'Contact page', done: false, unresolved: false },
-  { id: 'del-6', label: 'Mobile-friendly responsive optimization', done: false, unresolved: false },
-  { id: 'del-7', label: 'Client-provided logo integration', done: false, unresolved: false },
-  { id: 'del-8', label: 'Website content & copywriting — To be confirmed', done: false, unresolved: true },
-  { id: 'del-9', label: 'Hosting & domain configuration — To be confirmed', done: false, unresolved: true },
-];
-
-export const DEFAULT_QUESTIONS = [
-  // HIGH PRIORITY
-  {
-    id: 'q-h1',
-    priority: 'High',
-    question: 'What is the expected project completion date?',
-    why: 'Prevents unrealistic scheduling and allows accurate sprint planning around a concrete launch milestone.',
-    relatedRequirement: 'Missing: Exact deadline / Unclear: "As quickly as possible"',
-    resolved: false,
-  },
-  {
-    id: 'q-h2',
-    priority: 'High',
-    question: 'What is the approved project budget?',
-    why: 'Determines appropriate design complexity, tooling, and level of content support without commercial surprises.',
-    relatedRequirement: 'Missing: Budget',
-    resolved: false,
-  },
-  {
-    id: 'q-h3',
-    priority: 'High',
-    question: 'Who will provide the website content?',
-    why: 'Clarifies whether the delivery team is writing copy from scratch or editing drafts supplied by the studio.',
-    relatedRequirement: 'Unclear: "Help with website content"',
-    resolved: false,
-  },
-  // MEDIUM PRIORITY
-  {
-    id: 'q-m1',
-    priority: 'Medium',
-    question: 'Which hosting provider should be used?',
-    why: 'Establishes account ownership, deployment workflow, SSL setup, and ongoing maintenance responsibility.',
-    relatedRequirement: 'Missing: Hosting responsibility',
-    resolved: false,
-  },
-  {
-    id: 'q-m2',
-    priority: 'Medium',
-    question: 'How many revision rounds are expected?',
-    why: 'Protects project timeline and budget by setting clear boundaries on design and copy iteration cycles.',
-    relatedRequirement: 'Missing: Number of revisions',
-    resolved: false,
-  },
-  {
-    id: 'q-m3',
-    priority: 'Medium',
-    question: 'Who will approve the final website?',
-    why: 'Identifies the final decision-maker and avoids late-stage feedback delays before launch.',
-    relatedRequirement: 'Missing: Final approval criteria',
-    resolved: false,
-  },
-  // LOW PRIORITY
-  {
-    id: 'q-l1',
-    priority: 'Low',
-    question: 'Are there preferred design references?',
-    why: 'Aligns on what "modern website" means visually before wireframing or UI design begins.',
-    relatedRequirement: 'Unclear: "Modern website"',
-    resolved: false,
-  },
-  {
-    id: 'q-l2',
-    priority: 'Low',
-    question: 'Are there additional integrations planned?',
-    why: 'Surfaces hidden technical scope such as class booking, payment gateways, or CRM forms early.',
-    relatedRequirement: 'Scope Boundaries / Technical Constraints (To be confirmed)',
-    resolved: false,
-  },
-];
 
 const BriefContext = createContext(null);
 
-function buildAnalysisFromText(text) {
-  const normalized = text.trim();
-  const isFitnessSample =
-    normalized.toLowerCase().includes('fitness studio') &&
-    normalized.toLowerCase().includes('membership plans');
-
-  if (isFitnessSample) {
-    return {
-      status: 'Completed',
-      analyzedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      originalRequest: normalized,
-      requirements: DEFAULT_REQUIREMENTS,
-    };
-  }
-
-  // For custom pasted requests, only quote phrases actually present in the input text
-  // and keep unresolved items explicitly marked as Missing / "To be confirmed".
-  const sentences = normalized
-    .split(/(?<=[.!?])\s+/)
-    .map((s) => s.trim())
-    .filter(Boolean);
-
-  const extracted = [];
-
-  if (sentences.length > 0) {
-    extracted.push({
-      id: `req-custom-c1-${Date.now()}`,
-      status: 'confirmed',
-      title: 'Primary project objective',
-      category: 'Core Scope',
-      sourcePhrase: sentences[0],
-      explanation: 'Extracted directly from the opening statement of the client request.',
-      resolutionValue: 'Confirmed in request',
-    });
-  }
-
-  if (sentences.length > 1) {
-    extracted.push({
-      id: `req-custom-u1-${Date.now()}`,
-      status: 'unclear',
-      title: 'Scope & quality expectations require clarification',
-      category: 'Clarification',
-      sourcePhrase: sentences[1],
-      explanation:
-        'Additional details are needed to define exact deliverables and acceptance scope. To be confirmed.',
-      resolutionValue: 'To be confirmed',
-    });
-  }
-
-  // Always include standard Missing governance/commercial checks unless explicitly detailed
-  const missingDefaults = DEFAULT_REQUIREMENTS.filter((r) => r.status === 'missing').map(
-    (item, idx) => ({
-      ...item,
-      id: `req-custom-m${idx}-${Date.now()}`,
-    })
-  );
-
+function mapRequirement(req) {
   return {
-    status: 'Completed',
-    analyzedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-    originalRequest: normalized,
-    requirements: [...extracted, ...missingDefaults],
+    id: req.id,
+    status: (req.classification || 'UNCLEAR').toLowerCase(),
+    title: req.title,
+    description: req.description || '',
+    category: req.category,
+    sourcePhrase: req.source_excerpt,
+    explanation: req.explanation || '',
+    priority: (req.priority || 'medium').toLowerCase(),
+    isResolved: Boolean(req.is_resolved),
+    resolutionValue:
+      req.classification === 'CONFIRMED' ? 'Confirmed in request' : 'To be confirmed',
+  };
+}
+
+function mapBriefDoc(brief) {
+  if (!brief) return EMPTY_BRIEF_DOC;
+  return {
+    id: brief.id,
+    projectOverview: brief.project_overview || '',
+    projectObjectives: brief.objectives || '',
+    confirmedDeliverables: brief.deliverables || '',
+    featuresAndRequirements: brief.deliverables || '',
+    contentResponsibilities: brief.responsibilities || '',
+    technicalConstraints: brief.technical_constraints || '',
+    timeline: brief.timeline || '',
+    scopeBoundaries: brief.scope_boundaries || '',
+    definitionOfDone: brief.definition_of_done || '',
+    unresolvedDecisions: brief.unresolved_decisions || '',
+  };
+}
+
+function mapChecklistItem(item) {
+  return {
+    id: item.id,
+    label: item.title,
+    description: item.description || '',
+    done: Boolean(item.is_completed),
+    unresolved: !item.is_confirmed,
+  };
+}
+
+function mapQuestion(q) {
+  const rawPrio = (q.priority || 'MEDIUM').toUpperCase();
+  const priority =
+    rawPrio === 'HIGH' ? 'High' : rawPrio === 'LOW' ? 'Low' : 'Medium';
+  return {
+    id: q.id,
+    priority,
+    question: q.question,
+    why: q.reason || 'Clarification required before commitment.',
+    relatedRequirement: q.related_requirement_id
+      ? `Requirement ${String(q.related_requirement_id).slice(0, 8)}`
+      : 'Scope Clarification',
+    resolved: Boolean(q.is_resolved),
   };
 }
 
 export function BriefProvider({ children }) {
-  const [requestText, setRequestText] = useState(() => {
-    try {
-      return localStorage.getItem(STORAGE_KEYS.REQUEST) ?? FITNESS_SAMPLE_REQUEST;
-    } catch {
-      return FITNESS_SAMPLE_REQUEST;
-    }
-  });
+  const { isAuthenticated } = useAuth();
 
-  const [analysis, setAnalysis] = useState(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEYS.ANALYSIS);
-      if (saved) return JSON.parse(saved);
-    } catch {
-      // ignore storage errors
-    }
-    return {
-      status: 'Completed',
-      analyzedAt: 'Ready',
-      originalRequest: FITNESS_SAMPLE_REQUEST,
-      requirements: DEFAULT_REQUIREMENTS,
-    };
-  });
+  const [projects, setProjects] = useState([]);
+  const [activeProject, setActiveProject] = useState(null);
+  const [activeSubmission, setActiveSubmission] = useState(null);
+  const [requestText, setRequestText] = useState('');
+  const [analysis, setAnalysis] = useState(null);
+  const [briefDoc, setBriefDoc] = useState(EMPTY_BRIEF_DOC);
+  const [deliverables, setDeliverables] = useState([]);
+  const [questions, setQuestions] = useState([]);
+  const [workspaceLoading, setWorkspaceLoading] = useState(false);
 
-  const [briefDoc, setBriefDoc] = useState(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEYS.BRIEF_DOC);
-      if (saved) return JSON.parse(saved);
-    } catch {
-      // ignore storage errors
-    }
-    return DEFAULT_BRIEF_DOCUMENT;
-  });
+  const clearWorkspaceState = useCallback(() => {
+    setProjects([]);
+    setActiveProject(null);
+    setActiveSubmission(null);
+    setRequestText('');
+    setAnalysis(null);
+    setBriefDoc(EMPTY_BRIEF_DOC);
+    setDeliverables([]);
+    setQuestions([]);
+  }, []);
 
-  const [deliverables, setDeliverables] = useState(() => {
+  const loadProjectWorkspace = useCallback(async (projectId) => {
+    if (!projectId) return;
+    setWorkspaceLoading(true);
     try {
-      const saved = localStorage.getItem(STORAGE_KEYS.DELIVERABLES);
-      if (saved) return JSON.parse(saved);
-    } catch {
-      // ignore storage errors
-    }
-    return DEFAULT_DELIVERABLES;
-  });
+      const project = await apiFetch(`/api/v1/projects/${projectId}`);
+      setActiveProject(project);
 
-  const [questions, setQuestions] = useState(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEYS.QUESTIONS);
-      if (saved) return JSON.parse(saved);
-    } catch {
-      // ignore storage errors
+      const subRes = await apiFetch(
+        `/api/v1/submissions/?project_id=${projectId}&skip=0&limit=1`
+      );
+      const latestSub = subRes?.items?.[0] || null;
+      setActiveSubmission(latestSub);
+      setRequestText(latestSub?.original_request || '');
+
+      let loadedAnalysis = null;
+      let loadedReqs = [];
+      let loadedQuestions = [];
+
+      if (latestSub) {
+        try {
+          loadedAnalysis = await apiFetch(
+            `/api/v1/submissions/${latestSub.id}/analysis`
+          );
+          const reqRes = await apiFetch(
+            `/api/v1/analysis/${loadedAnalysis.id}/requirements?skip=0&limit=100`
+          );
+          loadedReqs = (reqRes?.items || []).map(mapRequirement);
+
+          const qRes = await apiFetch(
+            `/api/v1/analysis/${loadedAnalysis.id}/questions?skip=0&limit=100`
+          );
+          loadedQuestions = (qRes?.items || []).map(mapQuestion);
+        } catch (err) {
+          if (err.status !== 404) throw err;
+        }
+      }
+
+      setAnalysis(
+        loadedAnalysis
+          ? {
+              id: loadedAnalysis.id,
+              status: latestSub?.analysis_status || 'COMPLETED',
+              analyzedAt: new Date(loadedAnalysis.created_at).toLocaleTimeString([], {
+                hour: '2-digit',
+                minute: '2-digit',
+              }),
+              originalRequest: latestSub?.original_request || '',
+              summary: loadedAnalysis.analysis_summary || '',
+              requirements: loadedReqs,
+            }
+          : null
+      );
+      setQuestions(loadedQuestions);
+
+      try {
+        const brief = await apiFetch(`/api/v1/projects/${projectId}/brief`);
+        setBriefDoc(mapBriefDoc(brief));
+        const clRes = await apiFetch(
+          `/api/v1/briefs/${brief.id}/checklist?skip=0&limit=100`
+        );
+        setDeliverables((clRes?.items || []).map(mapChecklistItem));
+      } catch (err) {
+        if (err.status === 404) {
+          setBriefDoc(EMPTY_BRIEF_DOC);
+          setDeliverables([]);
+        } else {
+          throw err;
+        }
+      }
+    } finally {
+      setWorkspaceLoading(false);
     }
-    return DEFAULT_QUESTIONS;
-  });
+  }, []);
+
+  const refreshProjects = useCallback(async () => {
+    if (!isAuthenticated) {
+      clearWorkspaceState();
+      return [];
+    }
+    const res = await apiFetch('/api/v1/projects/?skip=0&limit=50');
+    const items = res?.items || [];
+    setProjects(items);
+    if (items.length > 0 && !activeProject) {
+      await loadProjectWorkspace(items[0].id);
+    }
+    return items;
+  }, [isAuthenticated, activeProject, clearWorkspaceState, loadProjectWorkspace]);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEYS.REQUEST, requestText);
-    } catch {
-      // ignore storage errors
+    if (!isAuthenticated) {
+      clearWorkspaceState();
+      return;
     }
-  }, [requestText]);
+    refreshProjects().catch(() => {
+      // Handled by individual pages
+    });
+  }, [isAuthenticated]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEYS.ANALYSIS, JSON.stringify(analysis));
-    } catch {
-      // ignore storage errors
-    }
-  }, [analysis]);
+  const submitAndAnalyze = async (projectName, rawText) => {
+    const cleanName = (projectName || '').trim() || 'Untitled Project Brief';
 
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEYS.BRIEF_DOC, JSON.stringify(briefDoc));
-    } catch {
-      // ignore storage errors
-    }
-  }, [briefDoc]);
+    // 1. Create project owned by authenticated user
+    const project = await apiFetch('/api/v1/projects/', {
+      method: 'POST',
+      body: {
+        project_name: cleanName,
+        description: rawText.slice(0, 240),
+        status: 'active',
+      },
+    });
+    setActiveProject(project);
+    setProjects((prev) => [project, ...prev]);
 
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEYS.DELIVERABLES, JSON.stringify(deliverables));
-    } catch {
-      // ignore storage errors
-    }
-  }, [deliverables]);
+    // 2. Create submission preserving original request verbatim
+    const submission = await apiFetch('/api/v1/submissions/', {
+      method: 'POST',
+      body: {
+        project_id: project.id,
+        original_request: rawText,
+      },
+    });
+    setActiveSubmission(submission);
+    setRequestText(submission.original_request);
 
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEYS.QUESTIONS, JSON.stringify(questions));
-    } catch {
-      // ignore storage errors
-    }
-  }, [questions]);
+    // 3. Run real AI analysis (never fabricate results on failure)
+    const runRes = await apiFetch(`/api/v1/submissions/${submission.id}/analyze`, {
+      method: 'POST',
+    });
 
-  const runAnalysis = (textToAnalyze) => {
-    const next = buildAnalysisFromText(textToAnalyze);
-    setRequestText(textToAnalyze);
-    setAnalysis(next);
-    return next;
+    const mappedReqs = (runRes.requirements || []).map(mapRequirement);
+    setAnalysis({
+      id: runRes.analysis.id,
+      status: 'COMPLETED',
+      analyzedAt: new Date(runRes.analysis.created_at).toLocaleTimeString([], {
+        hour: '2-digit',
+        minute: '2-digit',
+      }),
+      originalRequest: submission.original_request,
+      summary: runRes.analysis.analysis_summary || '',
+      requirements: mappedReqs,
+    });
+
+    // 4. Generate persisted brief, checklist, and prioritized client questions
+    const genRes = await apiFetch(
+      `/api/v1/analysis/${runRes.analysis.id}/generate-brief`,
+      { method: 'POST' }
+    );
+    setBriefDoc(mapBriefDoc(genRes.brief));
+    setDeliverables((genRes.checklist_items || []).map(mapChecklistItem));
+    setQuestions((genRes.client_questions || []).map(mapQuestion));
+
+    return { project, submission, analysis: runRes.analysis };
   };
 
-  const updateRequirement = (id, updates) => {
-    setAnalysis((prev) => ({
-      ...prev,
-      requirements: prev.requirements.map((req) =>
-        req.id === id ? { ...req, ...updates } : req
-      ),
-    }));
+  const updateRequirement = async (id, updates) => {
+    const payload = {};
+    if (updates.title !== undefined) payload.title = updates.title;
+    if (updates.explanation !== undefined) payload.explanation = updates.explanation;
+    if (updates.status !== undefined) {
+      payload.classification = updates.status.toUpperCase();
+    }
+    if (updates.isResolved !== undefined) payload.is_resolved = updates.isResolved;
+
+    const updated = await apiFetch(`/api/v1/requirements/${id}`, {
+      method: 'PATCH',
+      body: payload,
+    });
+    const mapped = mapRequirement(updated);
+    setAnalysis((prev) =>
+      prev
+        ? {
+            ...prev,
+            requirements: prev.requirements.map((r) => (r.id === id ? mapped : r)),
+          }
+        : prev
+    );
+    return mapped;
+  };
+
+  const saveBrief = async (draft) => {
+    if (!briefDoc?.id) {
+      throw new Error('No persisted project brief found. Analyze a request first.');
+    }
+    const updated = await apiFetch(`/api/v1/briefs/${briefDoc.id}`, {
+      method: 'PATCH',
+      body: {
+        project_overview: draft.projectOverview,
+        objectives: draft.projectObjectives,
+        deliverables: draft.confirmedDeliverables,
+        responsibilities: draft.contentResponsibilities,
+        technical_constraints: draft.technicalConstraints,
+        timeline: draft.timeline,
+        scope_boundaries: draft.scopeBoundaries,
+        definition_of_done: draft.definitionOfDone,
+        unresolved_decisions: draft.unresolvedDecisions,
+      },
+    });
+    const mapped = mapBriefDoc(updated);
+    setBriefDoc(mapped);
+    return mapped;
+  };
+
+  const addDeliverable = async (title) => {
+    if (!briefDoc?.id) {
+      throw new Error('No persisted project brief found.');
+    }
+    const isUnresolved = /to be confirmed/i.test(title);
+    const created = await apiFetch(`/api/v1/briefs/${briefDoc.id}/checklist`, {
+      method: 'POST',
+      body: {
+        title: title.trim(),
+        is_completed: false,
+        is_confirmed: !isUnresolved,
+      },
+    });
+    const mapped = mapChecklistItem(created);
+    setDeliverables((prev) => [...prev, mapped]);
+    return mapped;
+  };
+
+  const toggleDeliverable = async (id) => {
+    const target = deliverables.find((d) => d.id === id);
+    if (!target) return;
+    const updated = await apiFetch(`/api/v1/checklist/${id}`, {
+      method: 'PATCH',
+      body: { is_completed: !target.done },
+    });
+    const mapped = mapChecklistItem(updated);
+    setDeliverables((prev) => prev.map((d) => (d.id === id ? mapped : d)));
+  };
+
+  const editDeliverable = async (id, title) => {
+    const isUnresolved = /to be confirmed/i.test(title);
+    const updated = await apiFetch(`/api/v1/checklist/${id}`, {
+      method: 'PATCH',
+      body: { title: title.trim(), is_confirmed: !isUnresolved },
+    });
+    const mapped = mapChecklistItem(updated);
+    setDeliverables((prev) => prev.map((d) => (d.id === id ? mapped : d)));
+  };
+
+  const deleteDeliverable = async (id) => {
+    await apiFetch(`/api/v1/checklist/${id}`, { method: 'DELETE' });
+    setDeliverables((prev) => prev.filter((d) => d.id !== id));
+  };
+
+  const updateQuestion = async (id, updates) => {
+    const payload = {};
+    if (updates.question !== undefined) payload.question = updates.question;
+    if (updates.why !== undefined) payload.reason = updates.why;
+    if (updates.priority !== undefined) payload.priority = updates.priority.toUpperCase();
+    if (updates.resolved !== undefined) payload.is_resolved = updates.resolved;
+
+    const updated = await apiFetch(`/api/v1/questions/${id}`, {
+      method: 'PATCH',
+      body: payload,
+    });
+    const mapped = mapQuestion(updated);
+    setQuestions((prev) => prev.map((q) => (q.id === id ? mapped : q)));
+  };
+
+  const toggleQuestionResolved = async (id) => {
+    const target = questions.find((q) => q.id === id);
+    if (!target) return;
+    if (!target.resolved) {
+      const updated = await apiFetch(`/api/v1/questions/${id}/resolve`, {
+        method: 'POST',
+      });
+      const mapped = mapQuestion(updated);
+      setQuestions((prev) => prev.map((q) => (q.id === id ? mapped : q)));
+    } else {
+      await updateQuestion(id, { resolved: false });
+    }
   };
 
   return (
     <BriefContext.Provider
       value={{
+        projects,
+        activeProject,
+        activeSubmission,
         requestText,
         setRequestText,
         analysis,
-        runAnalysis,
-        updateRequirement,
         briefDoc,
-        setBriefDoc,
         deliverables,
-        setDeliverables,
         questions,
-        setQuestions,
+        workspaceLoading,
+        refreshProjects,
+        loadProjectWorkspace,
+        submitAndAnalyze,
+        updateRequirement,
+        saveBrief,
+        addDeliverable,
+        toggleDeliverable,
+        editDeliverable,
+        deleteDeliverable,
+        updateQuestion,
+        toggleQuestionResolved,
       }}
     >
       {children}

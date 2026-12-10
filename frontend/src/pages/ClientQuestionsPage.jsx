@@ -21,6 +21,7 @@ import {
 } from '../components/ui';
 import { WorkflowStepper } from '../components/workspace/WorkflowStepper';
 import { useBrief } from '../context/BriefContext';
+import { useToast } from '../context/ToastContext';
 
 const PRIORITY_GROUPS = [
   {
@@ -66,15 +67,15 @@ function QuestionCard({
     try {
       await navigator.clipboard.writeText(item.question);
     } catch {
-      // ignore clipboard fallback
+      // ignore
     }
     setCopied(true);
     setTimeout(() => setCopied(false), 1800);
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
     if (!draftQuestion.trim()) return;
-    onUpdateQuestion(item.id, {
+    await onUpdateQuestion(item.id, {
       question: draftQuestion.trim(),
       why: draftWhy.trim(),
     });
@@ -95,7 +96,7 @@ function QuestionCard({
       }`}
     >
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="flex items-start gap-3 flex-1">
+        <div className="flex flex-1 items-start gap-3">
           <button
             type="button"
             onClick={() => onToggleSelect(item.id)}
@@ -109,7 +110,7 @@ function QuestionCard({
             )}
           </button>
 
-          <div className="space-y-2 flex-1">
+          <div className="flex-1 space-y-2">
             <div className="flex flex-wrap items-center gap-2">
               <Badge variant={badgeVariant}>{item.priority} Priority</Badge>
               <Badge variant="neutral">{item.relatedRequirement}</Badge>
@@ -190,7 +191,8 @@ function QuestionCard({
 }
 
 export function ClientQuestionsPage() {
-  const { questions, setQuestions } = useBrief();
+  const { activeProject, questions, updateQuestion, toggleQuestionResolved } = useBrief();
+  const { showToast } = useToast();
   const [selectedIds, setSelectedIds] = useState([]);
   const [bulkStatus, setBulkStatus] = useState('');
 
@@ -202,16 +204,22 @@ export function ClientQuestionsPage() {
     );
   };
 
-  const toggleResolved = (id) => {
-    setQuestions((prev) =>
-      prev.map((q) => (q.id === id ? { ...q, resolved: !q.resolved } : q))
-    );
+  const handleUpdate = async (id, updates) => {
+    try {
+      await updateQuestion(id, updates);
+      showToast('Question updated in PostgreSQL.', 'success');
+    } catch (err) {
+      showToast(err.message || 'Failed to update question.', 'warning');
+    }
   };
 
-  const updateQuestion = (id, updates) => {
-    setQuestions((prev) =>
-      prev.map((q) => (q.id === id ? { ...q, ...updates } : q))
-    );
+  const handleResolve = async (id) => {
+    try {
+      await toggleQuestionResolved(id);
+      showToast('Question status updated.', 'success');
+    } catch (err) {
+      showToast(err.message || 'Failed to update question status.', 'warning');
+    }
   };
 
   const copyList = async (list, label) => {
@@ -222,19 +230,10 @@ export function ClientQuestionsPage() {
     try {
       await navigator.clipboard.writeText(text);
     } catch {
-      // ignore clipboard fallback
+      // ignore
     }
     setBulkStatus(label);
     setTimeout(() => setBulkStatus(''), 2200);
-  };
-
-  const handleCopyAll = () => {
-    copyList(questions, 'Copied all questions!');
-  };
-
-  const handleCopySelected = () => {
-    const selected = questions.filter((q) => selectedIds.includes(q.id));
-    copyList(selected, `Copied ${selected.length} selected!`);
   };
 
   return (
@@ -242,7 +241,7 @@ export function ClientQuestionsPage() {
       <WorkflowStepper />
 
       <PageHeader
-        eyebrow="Client Alignment"
+        eyebrow={activeProject?.project_name || 'Client Alignment'}
         title="Prioritized Client Questions"
         description="Send these targeted clarification questions to your client to resolve missing and unclear items before finalizing your commitment."
         actions={
@@ -252,7 +251,12 @@ export function ClientQuestionsPage() {
               size="sm"
               icon={Copy}
               disabled={selectedIds.length === 0}
-              onClick={handleCopySelected}
+              onClick={() =>
+                copyList(
+                  questions.filter((q) => selectedIds.includes(q.id)),
+                  `Copied ${selectedIds.length} selected!`
+                )
+              }
             >
               Copy Selected ({selectedIds.length})
             </Button>
@@ -260,7 +264,8 @@ export function ClientQuestionsPage() {
               variant="primary"
               size="sm"
               icon={bulkStatus ? Check : Copy}
-              onClick={handleCopyAll}
+              disabled={questions.length === 0}
+              onClick={() => copyList(questions, 'Copied all questions!')}
             >
               {bulkStatus || 'Copy All Questions'}
             </Button>
@@ -268,54 +273,71 @@ export function ClientQuestionsPage() {
         }
       />
 
-      {/* Summary Bar */}
-      <GlassCard padding="sm" className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-2.5 text-sm text-slate-300">
-          <HelpCircle className="h-4 w-4 text-cyan-400" />
-          <span>
-            <strong className="text-white">{questions.length}</strong> total questions •{' '}
-            <strong className="text-emerald-300">{resolvedCount}</strong> resolved
-          </span>
-        </div>
-        <div className="flex items-center gap-2 text-xs text-slate-400">
-          <span>Select checkboxes to copy a custom subset for your client email.</span>
-        </div>
-      </GlassCard>
+      {questions.length === 0 ? (
+        <GlassCard className="space-y-4 py-10 text-center">
+          <h2 className="text-lg font-semibold text-white">No Client Questions Generated</h2>
+          <p className="text-sm text-slate-400">
+            Analyze a project request to automatically generate prioritized clarification questions.
+          </p>
+          <Link to="/workspace" className="inline-block">
+            <Button variant="primary">Create New Brief</Button>
+          </Link>
+        </GlassCard>
+      ) : (
+        <>
+          <GlassCard padding="sm" className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-2.5 text-sm text-slate-300">
+              <HelpCircle className="h-4 w-4 text-cyan-400" />
+              <span>
+                <strong className="text-white">{questions.length}</strong> total questions •{' '}
+                <strong className="text-emerald-300">{resolvedCount}</strong> resolved
+              </span>
+            </div>
+            <div className="text-xs text-slate-400">
+              Select checkboxes to copy a custom subset for your client email.
+            </div>
+          </GlassCard>
 
-      {/* Grouped Priority Sections */}
-      <div className="space-y-8">
-        {PRIORITY_GROUPS.map((group) => {
-          const groupQuestions = questions.filter((q) => q.priority === group.key);
-          return (
-            <section key={group.key} className="space-y-3">
-              <div className="flex flex-col gap-1 border-b border-white/[0.06] pb-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex items-center gap-2.5">
-                  <Badge variant={group.badgeVariant}>{group.title}</Badge>
-                  <span className="text-xs text-slate-400">
-                    ({groupQuestions.length} {groupQuestions.length === 1 ? 'question' : 'questions'})
-                  </span>
-                </div>
-                <p className="text-xs text-slate-400">{group.subtitle}</p>
-              </div>
+          <div className="space-y-8">
+            {PRIORITY_GROUPS.map((group) => {
+              const groupQuestions = questions.filter((q) => q.priority === group.key);
+              return (
+                <section key={group.key} className="space-y-3">
+                  <div className="flex flex-col gap-1 border-b border-white/[0.06] pb-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="flex items-center gap-2.5">
+                      <Badge variant={group.badgeVariant}>{group.title}</Badge>
+                      <span className="text-xs text-slate-400">
+                        ({groupQuestions.length} {groupQuestions.length === 1 ? 'question' : 'questions'})
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-400">{group.subtitle}</p>
+                  </div>
 
-              <div className="space-y-3">
-                {groupQuestions.map((item) => (
-                  <QuestionCard
-                    key={item.id}
-                    item={item}
-                    selected={selectedIds.includes(item.id)}
-                    onToggleSelect={toggleSelect}
-                    onToggleResolved={toggleResolved}
-                    onUpdateQuestion={updateQuestion}
-                  />
-                ))}
-              </div>
-            </section>
-          );
-        })}
-      </div>
+                  {groupQuestions.length > 0 ? (
+                    <div className="space-y-3">
+                      {groupQuestions.map((item) => (
+                        <QuestionCard
+                          key={item.id}
+                          item={item}
+                          selected={selectedIds.includes(item.id)}
+                          onToggleSelect={toggleSelect}
+                          onToggleResolved={handleResolve}
+                          onUpdateQuestion={handleUpdate}
+                        />
+                      ))}
+                    </div>
+                  ) : (
+                    <GlassCard padding="sm" className="text-xs text-slate-500">
+                      No {group.key.toLowerCase()} priority questions in this project.
+                    </GlassCard>
+                  )}
+                </section>
+              );
+            })}
+          </div>
+        </>
+      )}
 
-      {/* Connected Workflow Footer */}
       <div className="flex flex-col items-center justify-between gap-4 border-t border-white/[0.08] pt-6 sm:flex-row">
         <Link to="/brief">
           <Button variant="secondary" icon={ArrowLeft}>

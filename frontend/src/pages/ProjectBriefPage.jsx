@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Save,
@@ -24,6 +24,7 @@ import {
 } from '../components/ui';
 import { WorkflowStepper } from '../components/workspace/WorkflowStepper';
 import { useBrief } from '../context/BriefContext';
+import { useToast } from '../context/ToastContext';
 
 const BRIEF_SECTIONS = [
   { key: 'projectOverview', title: 'Project Overview', badge: 'Confirmed', variant: 'emerald' },
@@ -39,29 +40,75 @@ const BRIEF_SECTIONS = [
 ];
 
 export function ProjectBriefPage() {
-  const { briefDoc, setBriefDoc, deliverables, setDeliverables } = useBrief();
+  const {
+    activeProject,
+    briefDoc,
+    deliverables,
+    saveBrief,
+    addDeliverable,
+    toggleDeliverable,
+    editDeliverable,
+    deleteDeliverable,
+  } = useBrief();
+  const { showToast } = useToast();
+
   const [draftDoc, setDraftDoc] = useState(briefDoc);
+  const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
   const [copiedNotice, setCopiedNotice] = useState(false);
 
-  // Deliverables checklist state
   const [newItemLabel, setNewItemLabel] = useState('');
   const [editingId, setEditingId] = useState(null);
   const [editingLabel, setEditingLabel] = useState('');
 
+  useEffect(() => {
+    setDraftDoc(briefDoc);
+  }, [briefDoc]);
+
   const completedCount = deliverables.filter((d) => d.done).length;
   const completionPct =
     deliverables.length > 0 ? Math.round((completedCount / deliverables.length) * 100) : 0;
+
+  if (!briefDoc?.id) {
+    return (
+      <div className="space-y-8">
+        <WorkflowStepper />
+        <GlassCard className="space-y-4 py-10 text-center">
+          <h2 className="text-lg font-semibold text-white">No Project Brief Generated Yet</h2>
+          <p className="text-sm text-slate-400">
+            Analyze a client request first or open a saved project from your repository.
+          </p>
+          <div className="flex justify-center gap-3">
+            <Link to="/workspace">
+              <Button variant="primary">Create New Brief</Button>
+            </Link>
+            <Link to="/workspace/briefs">
+              <Button variant="secondary">Saved Briefs</Button>
+            </Link>
+          </div>
+        </GlassCard>
+      </div>
+    );
+  }
 
   const handleFieldChange = (key, value) => {
     setDraftDoc((prev) => ({ ...prev, [key]: value }));
     setSavedNotice(false);
   };
 
-  const handleSaveChanges = () => {
-    setBriefDoc(draftDoc);
-    setSavedNotice(true);
-    setTimeout(() => setSavedNotice(false), 2500);
+  const handleSaveChanges = async () => {
+    if (saving) return;
+    setSaving(true);
+    try {
+      await saveBrief(draftDoc);
+      setSavedNotice(true);
+      showToast('Project brief saved to PostgreSQL.', 'success');
+      setTimeout(() => setSavedNotice(false), 2500);
+    } catch (err) {
+      showToast(err.message || 'Failed to save brief.', 'warning');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleCopyBrief = async () => {
@@ -71,62 +118,36 @@ export function ProjectBriefPage() {
 
     try {
       await navigator.clipboard.writeText(formatted);
-      setCopiedNotice(true);
-      setTimeout(() => setCopiedNotice(false), 2500);
     } catch {
-      setCopiedNotice(true);
-      setTimeout(() => setCopiedNotice(false), 2500);
+      // ignore
+    }
+    setCopiedNotice(true);
+    showToast('Project brief copied to clipboard.', 'success');
+    setTimeout(() => setCopiedNotice(false), 2500);
+  };
+
+  const handleAddDeliverable = async (e) => {
+    e.preventDefault();
+    if (!newItemLabel.trim()) return;
+    try {
+      await addDeliverable(newItemLabel.trim());
+      setNewItemLabel('');
+      showToast('Deliverable added.', 'success');
+    } catch (err) {
+      showToast(err.message || 'Failed to add deliverable.', 'warning');
     }
   };
 
-  const handleDownloadPdf = () => {
-    window.print();
-  };
-
-  // Deliverables handlers
-  const toggleDeliverable = (id) => {
-    setDeliverables((prev) =>
-      prev.map((d) => (d.id === id ? { ...d, done: !d.done } : d))
-    );
-  };
-
-  const handleAddDeliverable = (e) => {
-    e.preventDefault();
-    if (!newItemLabel.trim()) return;
-    const text = newItemLabel.trim();
-    setDeliverables((prev) => [
-      ...prev,
-      {
-        id: `del-${Date.now()}`,
-        label: text,
-        done: false,
-        unresolved: /to be confirmed/i.test(text),
-      },
-    ]);
-    setNewItemLabel('');
-  };
-
-  const startEditItem = (item) => {
-    setEditingId(item.id);
-    setEditingLabel(item.label);
-  };
-
-  const saveEditItem = (id) => {
+  const saveEditItem = async (id) => {
     if (!editingLabel.trim()) return;
-    const text = editingLabel.trim();
-    setDeliverables((prev) =>
-      prev.map((d) =>
-        d.id === id
-          ? { ...d, label: text, unresolved: /to be confirmed/i.test(text) }
-          : d
-      )
-    );
-    setEditingId(null);
-    setEditingLabel('');
-  };
-
-  const removeDeliverable = (id) => {
-    setDeliverables((prev) => prev.filter((d) => d.id !== id));
+    try {
+      await editDeliverable(id, editingLabel.trim());
+      setEditingId(null);
+      setEditingLabel('');
+      showToast('Deliverable updated.', 'success');
+    } catch (err) {
+      showToast(err.message || 'Failed to update deliverable.', 'warning');
+    }
   };
 
   return (
@@ -134,7 +155,7 @@ export function ProjectBriefPage() {
       <WorkflowStepper />
 
       <PageHeader
-        eyebrow="Structured Output"
+        eyebrow={activeProject?.project_name || 'Structured Output'}
         title="Project Brief & Deliverables"
         description="Edit any section below. Confirmed requirements are locked as established scope, while unconfirmed items remain clearly marked To be confirmed."
         actions={
@@ -151,7 +172,7 @@ export function ProjectBriefPage() {
               variant="secondary"
               size="sm"
               icon={Download}
-              onClick={handleDownloadPdf}
+              onClick={() => window.print()}
             >
               Download as PDF
             </Button>
@@ -160,8 +181,9 @@ export function ProjectBriefPage() {
               size="sm"
               icon={savedNotice ? Check : Save}
               onClick={handleSaveChanges}
+              disabled={saving}
             >
-              {savedNotice ? 'Saved' : 'Save Changes'}
+              {saving ? 'Saving...' : savedNotice ? 'Saved' : 'Save Changes'}
             </Button>
           </div>
         }
@@ -184,7 +206,6 @@ export function ProjectBriefPage() {
           </span>
         </div>
 
-        {/* Progress Bar */}
         <div className="h-2.5 w-full overflow-hidden rounded-full bg-white/[0.06]">
           <div
             className="h-full rounded-full bg-gradient-to-r from-emerald-400 via-cyan-400 to-indigo-500 transition-all duration-500 ease-out"
@@ -192,7 +213,6 @@ export function ProjectBriefPage() {
           />
         </div>
 
-        {/* Checklist Items */}
         <div className="space-y-2">
           {deliverables.map((item) => (
             <div
@@ -227,11 +247,7 @@ export function ProjectBriefPage() {
                     ) : (
                       <Square className="h-4 w-4 shrink-0 text-slate-500" />
                     )}
-                    <span
-                      className={
-                        item.done ? 'text-slate-400 line-through' : 'text-slate-100'
-                      }
-                    >
+                    <span className={item.done ? 'text-slate-400 line-through' : 'text-slate-100'}>
                       {item.label}
                     </span>
                     {item.unresolved && (
@@ -242,7 +258,10 @@ export function ProjectBriefPage() {
                   <div className="no-print flex items-center gap-1">
                     <button
                       type="button"
-                      onClick={() => startEditItem(item)}
+                      onClick={() => {
+                        setEditingId(item.id);
+                        setEditingLabel(item.label);
+                      }}
                       aria-label="Edit checklist item"
                       className="cursor-pointer rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-white/[0.06] hover:text-white"
                     >
@@ -250,7 +269,7 @@ export function ProjectBriefPage() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => removeDeliverable(item.id)}
+                      onClick={() => deleteDeliverable(item.id)}
                       aria-label="Delete checklist item"
                       className="cursor-pointer rounded-lg p-1.5 text-slate-500 transition-colors hover:bg-rose-500/10 hover:text-rose-400"
                     >
@@ -263,7 +282,6 @@ export function ProjectBriefPage() {
           ))}
         </div>
 
-        {/* Add Item Form */}
         <form onSubmit={handleAddDeliverable} className="no-print flex gap-2 pt-1">
           <Input
             placeholder="Add deliverable (append '— To be confirmed' if unresolved)..."
@@ -294,7 +312,6 @@ export function ProjectBriefPage() {
         ))}
       </div>
 
-      {/* Connected Workflow Footer Navigation */}
       <div className="no-print flex flex-col items-center justify-between gap-4 border-t border-white/[0.08] pt-6 sm:flex-row">
         <Link to="/analysis">
           <Button variant="secondary" icon={ArrowLeft}>
@@ -306,8 +323,9 @@ export function ProjectBriefPage() {
             variant="secondary"
             icon={savedNotice ? Check : Save}
             onClick={handleSaveChanges}
+            disabled={saving}
           >
-            {savedNotice ? 'Changes Saved' : 'Save Changes'}
+            {saving ? 'Saving...' : savedNotice ? 'Changes Saved' : 'Save Changes'}
           </Button>
           <Link to="/questions">
             <Button variant="primary" size="lg" rightIcon={ArrowRight} className="group">

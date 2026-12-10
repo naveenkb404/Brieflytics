@@ -4,6 +4,7 @@ import jwt
 from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.security import (
     create_access_token,
     create_refresh_token,
@@ -46,6 +47,29 @@ class AuthService:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="User account is inactive.",
+            )
+        return self._build_token_response(user)
+
+    async def demo_login(self) -> TokenResponse:
+        """Authenticate the preconfigured judge demo account without exposing credentials."""
+        demo_email = settings.DEMO_USER_EMAIL.strip().lower()
+        demo_password = settings.DEMO_USER_PASSWORD
+        if not demo_email or not demo_password:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Judge demo account is not configured on the server.",
+            )
+
+        user = await self.repo.get_by_email(demo_email)
+        if user is None or not verify_password(demo_password, user.hashed_password):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Configured judge demo account was not found or credentials are invalid.",
+            )
+        if not user.is_active:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Judge demo account is inactive.",
             )
         return self._build_token_response(user)
 

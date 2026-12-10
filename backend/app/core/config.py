@@ -13,10 +13,15 @@ class Settings(BaseSettings):
     # Database
     DATABASE_URL: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/briefready"
 
-    # Security / JWT
+    # Security / JWT & Cookies
     SECRET_KEY: str = ""
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
+    COOKIE_SECURE: bool | None = None
+
+    # Judge Demo Account (configured via backend environment variables only)
+    DEMO_USER_EMAIL: str = ""
+    DEMO_USER_PASSWORD: str = ""
 
     # AI Provider
     AI_API_KEY: str = ""

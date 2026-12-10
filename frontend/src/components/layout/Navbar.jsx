@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
-import { Link, NavLink } from 'react-router-dom';
-import { Menu, X, ArrowRight } from 'lucide-react';
+import { Link, NavLink, useNavigate } from 'react-router-dom';
+import { Menu, X, ArrowRight, LogOut } from 'lucide-react';
 import { Logo, Button, ThemeToggle } from '../ui';
+import { useAuth } from '../../context/AuthContext';
+import { useToast } from '../../context/ToastContext';
 
 const NAV_LINKS = [
   { label: 'Home', to: '/' },
@@ -10,6 +12,16 @@ const NAV_LINKS = [
 
 export function Navbar() {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const { isAuthenticated, logout } = useAuth();
+  const { showToast } = useToast();
+  const navigate = useNavigate();
+
+  const handleLogout = async () => {
+    await logout();
+    setMobileOpen(false);
+    showToast('You have been signed out.', 'info');
+    navigate('/signin', { replace: true });
+  };
 
   return (
     <header className="sticky top-0 z-50 border-b border-white/[0.06] bg-[#060914]/75 backdrop-blur-xl">
@@ -39,11 +51,23 @@ export function Navbar() {
         {/* Desktop Actions */}
         <div className="hidden items-center gap-3 md:flex">
           <ThemeToggle />
-          <Link to="/signin">
-            <Button variant="secondary" size="sm" className="px-4 py-2">
-              Sign In
+          {isAuthenticated ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              icon={LogOut}
+              onClick={handleLogout}
+              className="px-4 py-2"
+            >
+              Sign Out
             </Button>
-          </Link>
+          ) : (
+            <Link to="/signin">
+              <Button variant="secondary" size="sm" className="px-4 py-2">
+                Sign In
+              </Button>
+            </Link>
+          )}
           <Link to="/workspace">
             <Button variant="primary" size="sm" rightIcon={ArrowRight} className="group px-4 py-2">
               Workspace
@@ -87,11 +111,17 @@ export function Navbar() {
               </NavLink>
             ))}
             <div className="mt-2 flex flex-col gap-2 border-t border-white/[0.06] pt-3">
-              <Link to="/signin" onClick={() => setMobileOpen(false)}>
-                <Button variant="secondary" className="w-full">
-                  Sign In
+              {isAuthenticated ? (
+                <Button variant="secondary" icon={LogOut} className="w-full" onClick={handleLogout}>
+                  Sign Out
                 </Button>
-              </Link>
+              ) : (
+                <Link to="/signin" onClick={() => setMobileOpen(false)}>
+                  <Button variant="secondary" className="w-full">
+                    Sign In
+                  </Button>
+                </Link>
+              )}
               <Link to="/workspace" onClick={() => setMobileOpen(false)}>
                 <Button variant="primary" className="w-full" rightIcon={ArrowRight}>
                   Open Workspace

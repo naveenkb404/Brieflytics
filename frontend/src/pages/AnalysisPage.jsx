@@ -1,5 +1,5 @@
-import React, { useState, useMemo } from 'react';
-import { Link } from 'react-router-dom';
+import React, { useState, useMemo, useEffect } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   Search,
   ChevronDown,
@@ -14,6 +14,7 @@ import {
   AlertTriangle,
   XCircle,
   MessageSquareText,
+  Loader2,
 } from 'lucide-react';
 import {
   PageHeader,
@@ -24,27 +25,32 @@ import {
   Textarea,
   Button,
 } from '../components/ui';
-import { useBrief } from '../context/BriefContext';
 import { WorkflowStepper } from '../components/workspace/WorkflowStepper';
+import { useBrief } from '../context/BriefContext';
+import { useToast } from '../context/ToastContext';
 
 function RequirementCard({ req, onUpdate }) {
   const [expanded, setExpanded] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [draftTitle, setDraftTitle] = useState(req.title);
   const [draftExplanation, setDraftExplanation] = useState(req.explanation);
   const [draftStatus, setDraftStatus] = useState(req.status);
 
-  const handleSave = () => {
-    if (!draftTitle.trim()) return;
-    onUpdate(req.id, {
-      title: draftTitle.trim(),
-      explanation: draftExplanation.trim() || 'To be confirmed.',
-      status: draftStatus,
-      resolutionValue:
-        draftStatus === 'confirmed' ? 'Confirmed by team' : 'To be confirmed',
-    });
-    setEditing(false);
-    setExpanded(true);
+  const handleSave = async () => {
+    if (!draftTitle.trim() || saving) return;
+    setSaving(true);
+    try {
+      await onUpdate(req.id, {
+        title: draftTitle.trim(),
+        explanation: draftExplanation.trim() || 'To be confirmed.',
+        status: draftStatus,
+      });
+      setEditing(false);
+      setExpanded(true);
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleCancel = () => {
@@ -55,11 +61,7 @@ function RequirementCard({ req, onUpdate }) {
   };
 
   return (
-    <GlassCard
-      padding="sm"
-      className="transition-all duration-200 hover:border-white/15"
-    >
-      {/* Top Row */}
+    <GlassCard padding="sm" className="transition-all duration-200 hover:border-white/15">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex flex-wrap items-center gap-2">
@@ -97,16 +99,11 @@ function RequirementCard({ req, onUpdate }) {
             className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-xs font-medium text-slate-300 transition-colors hover:bg-white/[0.08] hover:text-white"
           >
             <span>{expanded ? 'Hide Evidence' : 'View Evidence'}</span>
-            {expanded ? (
-              <ChevronUp className="h-3.5 w-3.5" />
-            ) : (
-              <ChevronDown className="h-3.5 w-3.5" />
-            )}
+            {expanded ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
           </button>
         </div>
       </div>
 
-      {/* Expandable Evidence & Edit Area */}
       {expanded && (
         <div className="mt-4 space-y-3 border-t border-white/[0.06] pt-3.5">
           {editing ? (
@@ -145,8 +142,8 @@ function RequirementCard({ req, onUpdate }) {
                 <Button variant="ghost" size="sm" icon={X} onClick={handleCancel}>
                   Cancel
                 </Button>
-                <Button variant="primary" size="sm" icon={Check} onClick={handleSave}>
-                  Save Changes
+                <Button variant="primary" size="sm" icon={Check} onClick={handleSave} disabled={saving}>
+                  {saving ? 'Saving...' : 'Save Changes'}
                 </Button>
               </div>
             </div>
@@ -187,24 +184,49 @@ function RequirementCard({ req, onUpdate }) {
 }
 
 export function AnalysisPage() {
-  const { analysis, updateRequirement } = useBrief();
+  const [searchParams] = useSearchParams();
+  const projectIdParam = searchParams.get('projectId');
+  const {
+    activeProject,
+    analysis,
+    workspaceLoading,
+    loadProjectWorkspace,
+    updateRequirement,
+  } = useBrief();
+  const { showToast } = useToast();
+
   const [filter, setFilter] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [showOriginalRequest, setShowOriginalRequest] = useState(true);
 
+  useEffect(() => {
+    if (projectIdParam && activeProject?.id !== projectIdParam) {
+      loadProjectWorkspace(projectIdParam).catch(() => {});
+    }
+  }, [projectIdParam, activeProject?.id, loadProjectWorkspace]);
+
+  const handleUpdateReq = async (id, updates) => {
+    try {
+      await updateRequirement(id, updates);
+      showToast('Requirement updated in database.', 'success');
+    } catch (err) {
+      showToast(err.message || 'Failed to update requirement.', 'warning');
+    }
+  };
+
   const counts = useMemo(() => {
-    const reqs = analysis.requirements || [];
+    const reqs = analysis?.requirements || [];
     return {
       total: reqs.length,
       confirmed: reqs.filter((r) => r.status === 'confirmed').length,
       unclear: reqs.filter((r) => r.status === 'unclear').length,
       missing: reqs.filter((r) => r.status === 'missing').length,
     };
-  }, [analysis.requirements]);
+  }, [analysis]);
 
   const filteredRequirements = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return (analysis.requirements || []).filter((req) => {
+    return (analysis?.requirements || []).filter((req) => {
       const matchesStatus = filter === 'all' || req.status === filter;
       const matchesSearch =
         !q ||
@@ -213,7 +235,41 @@ export function AnalysisPage() {
         (req.sourcePhrase && req.sourcePhrase.toLowerCase().includes(q));
       return matchesStatus && matchesSearch;
     });
-  }, [analysis.requirements, filter, searchQuery]);
+  }, [analysis, filter, searchQuery]);
+
+  if (workspaceLoading) {
+    return (
+      <div className="space-y-8">
+        <WorkflowStepper />
+        <GlassCard className="flex items-center gap-3 text-sm text-slate-300">
+          <Loader2 className="h-4 w-4 animate-spin text-cyan-400" />
+          <span>Loading analysis from PostgreSQL...</span>
+        </GlassCard>
+      </div>
+    );
+  }
+
+  if (!analysis) {
+    return (
+      <div className="space-y-8">
+        <WorkflowStepper />
+        <GlassCard className="space-y-4 text-center py-10">
+          <h2 className="text-lg font-semibold text-white">No Analysis Selected</h2>
+          <p className="text-sm text-slate-400">
+            Submit a client project request in the Brief Builder or open an existing project from Saved Briefs.
+          </p>
+          <div className="flex justify-center gap-3">
+            <Link to="/workspace">
+              <Button variant="primary">Create New Brief</Button>
+            </Link>
+            <Link to="/workspace/briefs">
+              <Button variant="secondary">View Saved Briefs</Button>
+            </Link>
+          </div>
+        </GlassCard>
+      </div>
+    );
+  }
 
   const sections = [
     {
@@ -247,14 +303,14 @@ export function AnalysisPage() {
       <WorkflowStepper />
 
       <PageHeader
-        eyebrow="Requirement Analysis"
+        eyebrow={activeProject?.project_name || 'Requirement Analysis'}
         title="Client Request Analysis"
         description="Review extracted requirements, inspect original source phrases, and resolve unclear or missing items before finalizing your project brief."
         actions={
           <div className="flex flex-wrap items-center gap-3">
             <Link to="/workspace">
               <Button variant="secondary" size="sm">
-                Edit Request
+                New Request
               </Button>
             </Link>
             <Link to="/brief">
@@ -273,9 +329,9 @@ export function AnalysisPage() {
             Analysis Status
           </p>
           <div className="flex items-center gap-2 pt-1">
-            <Badge variant="cyan">{analysis.status || 'Completed'}</Badge>
+            <Badge variant="cyan">{analysis.status || 'COMPLETED'}</Badge>
           </div>
-          <p className="text-[11px] text-slate-500">Updated {analysis.analyzedAt}</p>
+          <p className="text-[11px] text-slate-500">Analyzed {analysis.analyzedAt}</p>
         </GlassCard>
 
         <GlassCard padding="sm" className="space-y-1">
@@ -283,7 +339,7 @@ export function AnalysisPage() {
             Total Requirements
           </p>
           <p className="text-2xl font-bold text-white">{counts.total}</p>
-          <p className="text-[11px] text-slate-500">Extracted &amp; checked</p>
+          <p className="text-[11px] text-slate-500">Saved in PostgreSQL</p>
         </GlassCard>
 
         <GlassCard padding="sm" className="space-y-1 border-emerald-500/20">
@@ -392,11 +448,7 @@ export function AnalysisPage() {
               {section.items.length > 0 ? (
                 <div className="grid gap-3">
                   {section.items.map((req) => (
-                    <RequirementCard
-                      key={req.id}
-                      req={req}
-                      onUpdate={updateRequirement}
-                    />
+                    <RequirementCard key={req.id} req={req} onUpdate={handleUpdateReq} />
                   ))}
                 </div>
               ) : (
@@ -412,7 +464,7 @@ export function AnalysisPage() {
       {/* Bottom Continue CTA */}
       <div className="flex flex-col items-center justify-between gap-4 border-t border-white/[0.08] pt-6 sm:flex-row">
         <p className="text-xs text-slate-400">
-          All edits are saved automatically in your browser session.
+          All edits are persisted directly to your PostgreSQL project workspace.
         </p>
         <Link to="/brief">
           <Button variant="primary" size="lg" rightIcon={ArrowRight} className="group">

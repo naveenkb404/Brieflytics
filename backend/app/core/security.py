@@ -21,7 +21,31 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
     )
 
 
+MIN_PRODUCTION_SECRET_LENGTH = 32
+INSECURE_PLACEHOLDER_SECRETS = {
+    "change-this-to-a-long-random-secret-key",
+    "dev-insecure-fallback-key-change-in-prod",
+}
+
+
+def validate_production_security() -> None:
+    """Fail fast at startup if production is missing a strong SECRET_KEY."""
+    if settings.ENVIRONMENT.lower() == "production":
+        secret = (settings.SECRET_KEY or "").strip()
+        if (
+            not secret
+            or len(secret) < MIN_PRODUCTION_SECRET_LENGTH
+            or secret in INSECURE_PLACEHOLDER_SECRETS
+        ):
+            raise RuntimeError(
+                "Invalid security configuration: SECRET_KEY must be set to at least 32 characters when ENVIRONMENT=production."
+            )
+
+
 def _get_secret_key() -> str:
+    if settings.ENVIRONMENT.lower() == "production":
+        validate_production_security()
+        return settings.SECRET_KEY.strip()
     return settings.SECRET_KEY or "dev-insecure-fallback-key-change-in-prod"
 
 

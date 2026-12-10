@@ -69,6 +69,16 @@ alembic upgrade head
 alembic downgrade -1
 ```
 
+## Judge Demo Account Provisioning
+
+Set `DEMO_USER_EMAIL` and `DEMO_USER_PASSWORD` in `.env` (or Render environment variables), then run the idempotent provisioning command from `backend/`:
+
+```powershell
+python -m app.utils.seed_demo
+```
+
+This safely provisions the demo user (with a bcrypt password hash) and one sample BriefReady project without creating duplicates or modifying existing users.
+
 ## Running the Server
 
 ```powershell

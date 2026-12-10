@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   ShieldAlert,
   GitCompare,
@@ -10,73 +11,61 @@ import {
   Sparkles,
   Loader2,
 } from 'lucide-react';
-import {
-  PageHeader,
-  GlassCard,
-  Badge,
-  Textarea,
-  Button,
-} from '../components/ui';
+import { PageHeader, GlassCard, Badge, Textarea, Button } from '../components/ui';
 import { useBrief } from '../context/BriefContext';
 import { useToast } from '../context/ToastContext';
-
-const DEFAULT_NEW_REQUEST =
-  'Hey! Quick update—can we also add an interactive class-booking calendar where members can reserve spots and pay via Stripe? Also, could we update the Membership Plans page to include a dynamic annual vs. monthly toggle, and add a studio blog?';
-
-const DEFAULT_CHANGE_ANALYSIS = {
-  added: [
-    'Interactive class-booking calendar for member spot reservations',
-    'Stripe payment checkout integration for class/membership billing',
-    'Studio blog section with article publishing',
-  ],
-  modified: [
-    'Membership Plans page: updated from static tier display to dynamic annual/monthly pricing toggle',
-  ],
-  outOfScope: [
-    {
-      item: 'Stripe payment & member reservation backend',
-      reason: 'Requires payment gateway setup, webhook handling, and user booking state not in the original informational website scope.',
-    },
-    {
-      item: 'Studio blog CMS & editorial templates',
-      reason: 'Introduces ongoing content management and additional page templates beyond the 4 confirmed pages.',
-    },
-  ],
-  suggestedResponse: `Thanks for sharing these ideas! We reviewed them against the current Fitness Studio Website brief:
-
-• Dynamic annual/monthly toggle on Membership Plans: We can include this as a minor modification to the existing Membership Plans page.
-• Class-booking calendar, Stripe payments, and Studio Blog: These are net-new functional additions outside the original brochure-site scope.
-
-Before we proceed, would you like us to quote these additions as Phase 2 (keeping the initial launch fast) or prepare a revised Phase 1 estimate? Timeline and budget impact are To be confirmed once we align on priority.`,
-  summary:
-    '1 minor page modification + 3 new functional additions detected (2 flagged as potentially out-of-scope). Timeline and budget impact: To be confirmed.',
-};
+import { apiFetch } from '../lib/api';
 
 export function ScopeChangesPage() {
-  const { briefDoc } = useBrief();
+  const { activeProject, briefDoc } = useBrief();
   const { showToast } = useToast();
 
-  const [newRequest, setNewRequest] = useState(DEFAULT_NEW_REQUEST);
-  const [changeResult, setChangeResult] = useState(DEFAULT_CHANGE_ANALYSIS);
+  const [newRequest, setNewRequest] = useState('');
+  const [changeResult, setChangeResult] = useState(null);
   const [analyzing, setAnalyzing] = useState(false);
   const [copiedReply, setCopiedReply] = useState(false);
 
-  const handleAnalyzeChange = () => {
-    if (!newRequest.trim()) {
-      showToast('Enter a new client request to compare against the agreed scope.', 'warning');
+  if (!activeProject?.id) {
+    return (
+      <GlassCard className="space-y-4 py-10 text-center">
+        <h2 className="text-lg font-semibold text-white">No Active Project Selected</h2>
+        <p className="text-sm text-slate-400">
+          Open or create a project brief first to compare incoming scope changes.
+        </p>
+        <Link to="/workspace" className="inline-block">
+          <Button variant="primary">Create New Brief</Button>
+        </Link>
+      </GlassCard>
+    );
+  }
+
+  const handleAnalyzeChange = async () => {
+    if (newRequest.trim().length < 10) {
+      showToast('Enter at least 10 characters to compare against the agreed scope.', 'warning');
       return;
     }
     setAnalyzing(true);
-    setTimeout(() => {
-      setChangeResult(DEFAULT_CHANGE_ANALYSIS);
+    try {
+      const res = await apiFetch(
+        `/api/v1/projects/${activeProject.id}/scope-changes/analyze`,
+        {
+          method: 'POST',
+          body: { new_request: newRequest.trim() },
+        }
+      );
+      setChangeResult(res);
+      showToast('Scope change comparison completed.', 'success');
+    } catch (err) {
+      showToast(err.message || 'Scope comparison failed.', 'warning');
+    } finally {
       setAnalyzing(false);
-      showToast('Scope change comparison updated.', 'success');
-    }, 750);
+    }
   };
 
   const handleCopyReply = async () => {
+    if (!changeResult?.suggested_client_response) return;
     try {
-      await navigator.clipboard.writeText(changeResult.suggestedResponse);
+      await navigator.clipboard.writeText(changeResult.suggested_client_response);
     } catch {
       // ignore
     }
@@ -88,12 +77,11 @@ export function ScopeChangesPage() {
   return (
     <div className="space-y-8">
       <PageHeader
-        eyebrow="Scope Creep Guardian"
+        eyebrow={activeProject.project_name}
         title="Scope Change Comparison"
-        description="Compare incoming client requests against the original agreed scope to spot added, modified, and potentially out-of-scope work."
+        description="Compare incoming client requests against your PostgreSQL agreed scope baseline to spot added, modified, and potentially out-of-scope work."
       />
 
-      {/* Side-by-Side Comparison */}
       <div className="grid gap-6 lg:grid-cols-2">
         <GlassCard className="space-y-4">
           <div className="flex items-center justify-between">
@@ -103,11 +91,11 @@ export function ScopeChangesPage() {
             </div>
             <Badge variant="emerald">Baseline</Badge>
           </div>
-          <div className="rounded-xl border border-white/[0.06] bg-[#060914]/65 p-4 text-xs leading-relaxed text-slate-300 whitespace-pre-line sm:text-sm">
-            {briefDoc.confirmedDeliverables}
+          <div className="whitespace-pre-line rounded-xl border border-white/[0.06] bg-[#060914]/65 p-4 text-xs leading-relaxed text-slate-300 sm:text-sm">
+            {briefDoc.confirmedDeliverables || 'No deliverables baseline generated yet.'}
           </div>
           <p className="text-xs text-slate-400">
-            Scope boundaries: {briefDoc.scopeBoundaries}
+            Scope boundaries: {briefDoc.scopeBoundaries || 'To be confirmed'}
           </p>
         </GlassCard>
 
@@ -124,13 +112,13 @@ export function ScopeChangesPage() {
             rows={5}
             value={newRequest}
             onChange={(e) => setNewRequest(e.target.value)}
-            placeholder="Paste a new follow-up email or Slack message from the client..."
+            placeholder="Paste a new follow-up email or Slack message from the client (e.g., adding Stripe checkout or a booking calendar)..."
           />
 
           <Button
             variant="primary"
             onClick={handleAnalyzeChange}
-            disabled={analyzing}
+            disabled={analyzing || newRequest.trim().length < 10}
             icon={analyzing ? Loader2 : Sparkles}
             className={`w-full ${analyzing ? '[&_svg:first-child]:animate-spin' : ''}`}
           >
@@ -139,107 +127,97 @@ export function ScopeChangesPage() {
         </GlassCard>
       </div>
 
-      {/* Change Request Summary */}
-      <GlassCard padding="sm" className="flex flex-col gap-2 border-cyan-400/25 bg-cyan-500/[0.05] sm:flex-row sm:items-center sm:justify-between">
-        <div className="space-y-0.5">
-          <p className="text-xs font-semibold uppercase tracking-wider text-cyan-300">
-            Change Request Summary
-          </p>
-          <p className="text-sm text-slate-200">{changeResult.summary}</p>
-        </div>
-        <Badge variant="rose" className="shrink-0">
-          Scope Impact: To be confirmed
-        </Badge>
-      </GlassCard>
+      {changeResult && (
+        <>
+          <GlassCard padding="sm" className="flex flex-col gap-2 border-cyan-400/25 bg-cyan-500/[0.05] sm:flex-row sm:items-center sm:justify-between">
+            <div className="space-y-0.5">
+              <p className="text-xs font-semibold uppercase tracking-wider text-cyan-300">
+                Advisory Notice (Baseline v{changeResult.baseline_version})
+              </p>
+              <p className="text-sm text-slate-200">{changeResult.contractual_notice}</p>
+            </div>
+            <Badge variant="rose" className="shrink-0">Scope Impact: To be confirmed</Badge>
+          </GlassCard>
 
-      {/* Added / Modified / Out-of-Scope Breakdown */}
-      <div className="grid gap-6 md:grid-cols-3">
-        <GlassCard className="space-y-3">
-          <div className="flex items-center justify-between">
-            <span className="flex items-center gap-2 text-sm font-semibold text-white">
-              <PlusCircle className="h-4 w-4 text-cyan-400" />
-              Added Requirements
-            </span>
-            <Badge variant="cyan">{changeResult.added.length}</Badge>
-          </div>
-          <ul className="space-y-2 text-xs text-slate-300">
-            {changeResult.added.map((item) => (
-              <li key={item} className="rounded-lg border border-white/[0.06] bg-white/[0.02] p-2.5">
-                {item}
-              </li>
-            ))}
-          </ul>
-        </GlassCard>
-
-        <GlassCard className="space-y-3">
-          <div className="flex items-center justify-between">
-            <span className="flex items-center gap-2 text-sm font-semibold text-white">
-              <Edit3 className="h-4 w-4 text-amber-400" />
-              Modified Requirements
-            </span>
-            <Badge variant="amber">{changeResult.modified.length}</Badge>
-          </div>
-          <ul className="space-y-2 text-xs text-slate-300">
-            {changeResult.modified.map((item) => (
-              <li key={item} className="rounded-lg border border-white/[0.06] bg-white/[0.02] p-2.5">
-                {item}
-              </li>
-            ))}
-          </ul>
-        </GlassCard>
-
-        <GlassCard className="space-y-3 border-rose-500/25">
-          <div className="flex items-center justify-between">
-            <span className="flex items-center gap-2 text-sm font-semibold text-white">
-              <AlertOctagon className="h-4 w-4 text-rose-400" />
-              Potentially Out-of-Scope
-            </span>
-            <Badge variant="rose">{changeResult.outOfScope.length}</Badge>
-          </div>
-          <div className="space-y-2">
-            {changeResult.outOfScope.map((entry) => (
-              <div
-                key={entry.item}
-                className="rounded-lg border border-rose-500/20 bg-rose-500/[0.06] p-2.5 space-y-1"
-              >
-                <p className="text-xs font-semibold text-rose-200">{entry.item}</p>
-                <p className="text-[11px] text-slate-300">{entry.reason}</p>
+          <div className="grid gap-6 md:grid-cols-3">
+            <GlassCard className="space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="flex items-center gap-2 text-sm font-semibold text-white">
+                  <PlusCircle className="h-4 w-4 text-cyan-400" />
+                  New Requirements
+                </span>
+                <Badge variant="cyan">{changeResult.new_requirements.length}</Badge>
               </div>
-            ))}
-          </div>
-        </GlassCard>
-      </div>
+              <ul className="space-y-2 text-xs text-slate-300">
+                {changeResult.new_requirements.map((item, idx) => (
+                  <li key={idx} className="rounded-lg border border-white/[0.06] bg-white/[0.02] p-2.5 space-y-1">
+                    <p className="font-medium text-white">{item.requirement}</p>
+                    <p className="text-slate-400">{item.explanation}</p>
+                  </li>
+                ))}
+              </ul>
+            </GlassCard>
 
-      {/* Suggested Client Response */}
-      <GlassCard className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="text-base font-semibold text-white">
-              Suggested Response to Client
-            </h2>
-            <p className="text-xs text-slate-400">
-              Polite, transparent response clarifying scope boundaries without committing to unconfirmed dates or pricing.
-            </p>
-          </div>
-          <Button
-            variant="secondary"
-            size="sm"
-            icon={copiedReply ? Check : Copy}
-            onClick={handleCopyReply}
-          >
-            {copiedReply ? 'Copied Reply' : 'Copy Response'}
-          </Button>
-        </div>
+            <GlassCard className="space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="flex items-center gap-2 text-sm font-semibold text-white">
+                  <Edit3 className="h-4 w-4 text-amber-400" />
+                  Modified Requirements
+                </span>
+                <Badge variant="amber">{changeResult.modified_requirements.length}</Badge>
+              </div>
+              <ul className="space-y-2 text-xs text-slate-300">
+                {changeResult.modified_requirements.map((item, idx) => (
+                  <li key={idx} className="rounded-lg border border-white/[0.06] bg-white/[0.02] p-2.5 space-y-1">
+                    <p className="font-medium text-white">{item.requirement}</p>
+                    <p className="text-slate-400">{item.explanation}</p>
+                  </li>
+                ))}
+              </ul>
+            </GlassCard>
 
-        <Textarea
-          rows={6}
-          value={changeResult.suggestedResponse}
-          onChange={(e) =>
-            setChangeResult((prev) => ({ ...prev, suggestedResponse: e.target.value }))
-          }
-          className="text-xs leading-relaxed sm:text-sm"
-        />
-      </GlassCard>
+            <GlassCard className="space-y-3 border-rose-500/25">
+              <div className="flex items-center justify-between">
+                <span className="flex items-center gap-2 text-sm font-semibold text-white">
+                  <AlertOctagon className="h-4 w-4 text-rose-400" />
+                  Potentially Out-of-Scope
+                </span>
+                <Badge variant="rose">{changeResult.potentially_out_of_scope.length}</Badge>
+              </div>
+              <div className="space-y-2">
+                {changeResult.potentially_out_of_scope.map((entry, idx) => (
+                  <div key={idx} className="space-y-1 rounded-lg border border-rose-500/20 bg-rose-500/[0.06] p-2.5">
+                    <p className="text-xs font-semibold text-rose-200">{entry.requirement}</p>
+                    <p className="text-[11px] text-slate-300">{entry.explanation}</p>
+                  </div>
+                ))}
+              </div>
+            </GlassCard>
+          </div>
+
+          <GlassCard className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base font-semibold text-white">Suggested Response to Client</h2>
+                <p className="text-xs text-slate-400">
+                  Polite clarification clarifying scope boundaries without committing to unconfirmed dates or pricing.
+                </p>
+              </div>
+              <Button variant="secondary" size="sm" icon={copiedReply ? Check : Copy} onClick={handleCopyReply}>
+                {copiedReply ? 'Copied Reply' : 'Copy Response'}
+              </Button>
+            </div>
+            <Textarea
+              rows={6}
+              value={changeResult.suggested_client_response}
+              onChange={(e) =>
+                setChangeResult((prev) => ({ ...prev, suggested_client_response: e.target.value }))
+              }
+              className="text-xs leading-relaxed sm:text-sm"
+            />
+          </GlassCard>
+        </>
+      )}
     </div>
   );
 }

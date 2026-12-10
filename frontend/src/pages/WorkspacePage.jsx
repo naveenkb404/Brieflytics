@@ -8,34 +8,51 @@ import {
   Loader2,
   ArrowRight,
   Lock,
+  AlertCircle,
 } from 'lucide-react';
-import { PageHeader, GlassCard, Textarea, Button, Badge, StatusBadge } from '../components/ui';
+import { PageHeader, GlassCard, Input, Textarea, Button, Badge, StatusBadge } from '../components/ui';
 import { useBrief, FITNESS_SAMPLE_REQUEST } from '../context/BriefContext';
+import { useToast } from '../context/ToastContext';
 
 export function WorkspacePage() {
   const navigate = useNavigate();
-  const { requestText, setRequestText, runAnalysis } = useBrief();
-  const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const { submitAndAnalyze } = useBrief();
+  const { showToast } = useToast();
 
-  const charCount = requestText.length;
-  const isEmpty = requestText.trim().length === 0;
+  const [projectName, setProjectName] = useState('');
+  const [rawRequest, setRawRequest] = useState('');
+  const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [error, setError] = useState('');
+
+  const charCount = rawRequest.length;
+  const isTooShort = rawRequest.trim().length < 20;
 
   const handleLoadExample = () => {
-    setRequestText(FITNESS_SAMPLE_REQUEST);
+    setProjectName('Fitness Studio Website');
+    setRawRequest(FITNESS_SAMPLE_REQUEST);
+    setError('');
   };
 
   const handleClear = () => {
-    setRequestText('');
+    setRawRequest('');
+    setError('');
   };
 
-  const handleAnalyze = () => {
-    if (isEmpty || isAnalyzing) return;
+  const handleAnalyze = async () => {
+    if (isTooShort || isAnalyzing) return;
+    setError('');
     setIsAnalyzing(true);
-    setTimeout(() => {
-      runAnalysis(requestText);
+    try {
+      const result = await submitAndAnalyze(projectName || 'Client Project Brief', rawRequest);
+      showToast('AI analysis completed and saved to your project!', 'success');
+      navigate(`/analysis?projectId=${result.project.id}`);
+    } catch (err) {
+      const msg = err.message || 'AI analysis failed. Please try again.';
+      setError(msg);
+      showToast(msg, 'warning');
+    } finally {
       setIsAnalyzing(false);
-      navigate('/analysis');
-    }, 950);
+    }
   };
 
   return (
@@ -50,9 +67,7 @@ export function WorkspacePage() {
         {/* Main Submission Card */}
         <GlassCard className="lg:col-span-8 space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <Badge variant="cyan">Step 1 • Client Request Input</Badge>
-            </div>
+            <Badge variant="cyan">Step 1 • Client Request Input</Badge>
             <div className="flex flex-wrap items-center gap-2">
               <Button
                 variant="secondary"
@@ -68,25 +83,43 @@ export function WorkspacePage() {
                 size="sm"
                 icon={Eraser}
                 onClick={handleClear}
-                disabled={isEmpty || isAnalyzing}
+                disabled={!rawRequest || isAnalyzing}
               >
                 Clear Input
               </Button>
             </div>
           </div>
 
+          {error && (
+            <div
+              role="alert"
+              className="flex items-start gap-2.5 rounded-xl border border-rose-500/35 bg-rose-500/10 p-3 text-xs text-rose-200"
+            >
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+              <span>{error}</span>
+            </div>
+          )}
+
+          <Input
+            label="Project Name"
+            value={projectName}
+            onChange={(e) => setProjectName(e.target.value)}
+            placeholder="e.g., Fitness Studio Website"
+            disabled={isAnalyzing}
+          />
+
           <div className="space-y-2">
             <Textarea
-              label="Client Project Request"
+              label="Client Project Request (Minimum 20 characters)"
               rows={10}
-              value={requestText}
-              onChange={(e) => setRequestText(e.target.value)}
+              value={rawRequest}
+              onChange={(e) => setRawRequest(e.target.value)}
               placeholder="Paste a client email, Slack thread, or meeting summary here..."
               disabled={isAnalyzing}
-              className="min-h-[230px] text-sm sm:text-base"
+              className="min-h-[220px] text-sm sm:text-base"
             />
             <div className="flex items-center justify-between text-xs text-slate-400">
-              <span>Supports emails, chat transcripts, and raw project notes</span>
+              <span>Saved securely to your authenticated PostgreSQL workspace</span>
               <span className="font-medium tabular-nums text-slate-300">
                 {charCount.toLocaleString()} {charCount === 1 ? 'character' : 'characters'}
               </span>
@@ -105,7 +138,7 @@ export function WorkspacePage() {
               variant="primary"
               size="lg"
               onClick={handleAnalyze}
-              disabled={isEmpty || isAnalyzing}
+              disabled={isTooShort || isAnalyzing}
               icon={isAnalyzing ? Loader2 : Sparkles}
               rightIcon={!isAnalyzing ? ArrowRight : undefined}
               className={`group sm:min-w-[210px] ${
@@ -117,22 +150,22 @@ export function WorkspacePage() {
           </div>
         </GlassCard>
 
-        {/* Right Column: Privacy & Data-Use Panel + What Happens Next */}
+        {/* Right Column: Privacy & Data-Use Panel */}
         <div className="lg:col-span-4 space-y-5">
           <GlassCard className="space-y-3 border-cyan-400/20">
             <div className="flex items-center gap-2.5 text-cyan-300">
               <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-cyan-400/25 bg-cyan-400/10">
                 <ShieldCheck className="h-4 w-4" />
               </div>
-              <h2 className="text-sm font-semibold text-white">Privacy &amp; Data Use</h2>
+              <h2 className="text-sm font-semibold text-white">Security &amp; Data Isolation</h2>
             </div>
             <p className="text-xs leading-relaxed text-slate-300">
-              Your pasted client requests remain inside your browser session (<code className="text-cyan-300">localStorage</code>) for this frontend demonstration.
+              Your submissions, AI requirement analyses, and generated briefs are stored in PostgreSQL and scoped strictly to your authenticated account.
             </p>
             <div className="space-y-2 border-t border-white/[0.06] pt-3 text-xs text-slate-400">
               <div className="flex items-start gap-2">
                 <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                <span>No data is sent to external servers or third-party AI APIs.</span>
+                <span>Authenticated via HttpOnly cookies—no tokens stored in localStorage.</span>
               </div>
               <div className="flex items-start gap-2">
                 <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />

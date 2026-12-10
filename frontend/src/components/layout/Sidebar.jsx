@@ -1,5 +1,5 @@
 import React from 'react';
-import { Link, NavLink } from 'react-router-dom';
+import { Link, NavLink, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard,
   FileText,
@@ -17,6 +17,8 @@ import {
   X,
 } from 'lucide-react';
 import { Logo } from '../ui';
+import { useAuth } from '../../context/AuthContext';
+import { useToast } from '../../context/ToastContext';
 
 const WORKSPACE_LINKS = [
   { label: 'Brief Builder', to: '/workspace', icon: Sparkles, end: true },
@@ -40,6 +42,26 @@ const SECONDARY_LINKS = [
 ];
 
 export function Sidebar({ isOpen, onClose }) {
+  const { user, isDemoSession, logout } = useAuth();
+  const { showToast } = useToast();
+  const navigate = useNavigate();
+
+  const displayName = user?.name || 'BriefReady User';
+  const displayEmail = user?.email || 'Authenticated Session';
+  const initials = displayName
+    .split(' ')
+    .map((part) => part[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase();
+
+  const handleLogout = async () => {
+    await logout();
+    onClose?.();
+    showToast('You have been signed out.', 'info');
+    navigate('/signin', { replace: true });
+  };
+
   return (
     <>
       {/* Mobile backdrop */}
@@ -158,22 +180,24 @@ export function Sidebar({ isOpen, onClose }) {
             <div className="mb-3 rounded-xl border border-white/[0.06] bg-white/[0.03] p-3">
               <div className="flex items-center gap-2.5">
                 <div className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-cyan-400 to-indigo-500 text-xs font-bold text-slate-950">
-                  AL
+                  {initials || 'BR'}
                 </div>
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-xs font-semibold text-white">Alex Lin</p>
-                  <p className="truncate text-[11px] text-slate-400">Product Lead • Pro</p>
+                  <p className="truncate text-xs font-semibold text-white">{displayName}</p>
+                  <p className="truncate text-[11px] text-slate-400">
+                    {isDemoSession ? 'Judge Demo Account' : displayEmail}
+                  </p>
                 </div>
               </div>
             </div>
-            <Link
-              to="/signin"
-              onClick={onClose}
-              className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-slate-400 transition-colors hover:bg-white/[0.05] hover:text-slate-200"
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-slate-400 transition-colors hover:bg-white/[0.05] hover:text-slate-200"
             >
               <LogOut className="h-3.5 w-3.5" />
-              <span>Switch Account</span>
-            </Link>
+              <span>Sign Out</span>
+            </button>
           </div>
         </div>
       </aside>
