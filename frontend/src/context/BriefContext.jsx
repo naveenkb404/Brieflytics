@@ -112,7 +112,7 @@ export function BriefProvider({ children }) {
       setActiveProject(project);
 
       const subRes = await apiFetch(
-        `/api/v1/submissions/?project_id=${projectId}&skip=0&limit=1`
+        `/api/v1/submissions?project_id=${projectId}&skip=0&limit=1`
       );
       const latestSub = subRes?.items?.[0] || null;
       setActiveSubmission(latestSub);
@@ -218,7 +218,7 @@ export function BriefProvider({ children }) {
     setProjects((prev) => [project, ...prev]);
 
     // 2. Create submission preserving original request verbatim
-    const submission = await apiFetch('/api/v1/submissions/', {
+    const submission = await apiFetch('/api/v1/submissions', {
       method: 'POST',
       body: {
         project_id: project.id,
