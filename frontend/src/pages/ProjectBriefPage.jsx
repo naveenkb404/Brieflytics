@@ -12,6 +12,8 @@ import {
   Pencil,
   Trash2,
   Plus,
+  History,
+  ShieldCheck,
 } from 'lucide-react';
 import {
   PageHeader,
@@ -25,6 +27,10 @@ import {
 import { WorkflowStepper } from '../components/workspace/WorkflowStepper';
 import { useBrief } from '../context/BriefContext';
 import { useToast } from '../context/ToastContext';
+import {
+  listApprovedClarifications,
+  listProjectScopeVersions,
+} from '../lib/clarificationApi';
 
 const BRIEF_SECTIONS = [
   { key: 'projectOverview', title: 'Project Overview', badge: 'Confirmed', variant: 'emerald' },
@@ -60,10 +66,35 @@ export function ProjectBriefPage() {
   const [newItemLabel, setNewItemLabel] = useState('');
   const [editingId, setEditingId] = useState(null);
   const [editingLabel, setEditingLabel] = useState('');
+  const [appliedClarifications, setAppliedClarifications] = useState([]);
+  const [latestScopeVersion, setLatestScopeVersion] = useState(null);
 
   useEffect(() => {
     setDraftDoc(briefDoc);
   }, [briefDoc]);
+
+  useEffect(() => {
+    if (!activeProject?.id) return;
+    let active = true;
+    Promise.all([
+      listApprovedClarifications(activeProject.id, 'APPLIED').catch(() => []),
+      listProjectScopeVersions(activeProject.id).catch(() => []),
+    ]).then(([applied, versions]) => {
+      if (!active) return;
+      setAppliedClarifications(Array.isArray(applied) ? applied : []);
+      if (Array.isArray(versions) && versions.length > 0) {
+        const sorted = [...versions].sort(
+          (a, b) => b.version_number - a.version_number
+        );
+        setLatestScopeVersion(sorted[0]);
+      } else {
+        setLatestScopeVersion(null);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [activeProject?.id, briefDoc]);
 
   const completedCount = deliverables.filter((d) => d.done).length;
   const completionPct =
@@ -160,6 +191,11 @@ export function ProjectBriefPage() {
         description="Edit any section below. Confirmed requirements are locked as established scope, while unconfirmed items remain clearly marked To be confirmed."
         actions={
           <div className="no-print flex flex-wrap items-center gap-2.5">
+            {latestScopeVersion && (
+              <Badge variant="indigo" icon={History}>
+                Scope v{latestScopeVersion.version_number}.0
+              </Badge>
+            )}
             <Button
               variant="secondary"
               size="sm"
@@ -293,6 +329,88 @@ export function ProjectBriefPage() {
           </Button>
         </form>
       </GlassCard>
+
+      {/* Applied Clarifications & Supplementary Evidence */}
+      {appliedClarifications.length > 0 && (
+        <GlassCard className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] pb-3">
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="h-4 w-4 text-emerald-400" />
+              <h2 className="text-base font-semibold text-white">
+                Approved &amp; Applied Client Clarifications
+              </h2>
+            </div>
+            <Badge variant="emerald">
+              {appliedClarifications.length} applied
+            </Badge>
+          </div>
+
+          {appliedClarifications.some(
+            (c) => c.target_section !== 'approved_clarifications_only'
+          ) && (
+            <div className="space-y-2.5">
+              <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                Brief Scope Updates
+              </p>
+              {appliedClarifications
+                .filter(
+                  (c) => c.target_section !== 'approved_clarifications_only'
+                )
+                .map((c) => (
+                  <div
+                    key={c.id}
+                    className="space-y-1.5 rounded-xl border border-white/[0.07] bg-white/[0.02] p-3.5"
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge variant="indigo">
+                        Section: {String(c.target_section || 'scope').replace(/_/g, ' ')}
+                      </Badge>
+                      {c.is_scope_change && (
+                        <Badge variant="rose">Scope Change</Badge>
+                      )}
+                      {c.audit_metadata?.original_title && (
+                        <span className="text-xs text-slate-400">
+                          {c.audit_metadata.original_title}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-sm text-white">{c.approved_text}</p>
+                  </div>
+                ))}
+            </div>
+          )}
+
+          {appliedClarifications.some(
+            (c) => c.target_section === 'approved_clarifications_only'
+          ) && (
+            <div className="space-y-2.5">
+              <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                Supplementary Clarifications (Recorded Evidence Only)
+              </p>
+              {appliedClarifications
+                .filter(
+                  (c) => c.target_section === 'approved_clarifications_only'
+                )
+                .map((c) => (
+                  <div
+                    key={c.id}
+                    className="space-y-1.5 rounded-xl border border-cyan-400/20 bg-cyan-500/[0.04] p-3.5"
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge variant="cyan">Supplementary Evidence</Badge>
+                      {c.audit_metadata?.original_title && (
+                        <span className="text-xs text-slate-400">
+                          {c.audit_metadata.original_title}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-sm text-white">{c.approved_text}</p>
+                  </div>
+                ))}
+            </div>
+          )}
+        </GlassCard>
+      )}
 
       {/* 10 Editable Structured Brief Sections */}
       <div className="grid gap-5 md:grid-cols-2">

@@ -27,6 +27,7 @@ from app.schemas.outputs import (
 )
 from app.services.brief_service import BriefService
 from app.services.project_service import ProjectService
+from app.services.scope_version_service import ScopeVersionService
 
 
 class AlignmentService:
@@ -36,6 +37,7 @@ class AlignmentService:
         self.db = db
         self.project_service = ProjectService(db)
         self.brief_service = BriefService(db)
+        self.scope_version_service = ScopeVersionService(db)
 
     @staticmethod
     def _hash_token(raw_token: str) -> str:
@@ -227,22 +229,25 @@ class AlignmentService:
     async def submit_alignment_review(
         self, raw_token: str, payload: AlignmentSubmitRequest
     ) -> AlignmentRead:
-        alignment = await self._resolve_active_alignment(raw_token)
-        alignment.status = payload.status
-        alignment.version_number += 1
+        async def _op(_attempt: int) -> AlignmentRead:
+            alignment = await self._resolve_active_alignment(raw_token)
+            snapshot = await self.scope_version_service.create_next_version(
+                project_id=alignment.project_id,
+                brief_id=alignment.brief_id,
+                created_by_id=None,
+                version_snapshot={
+                    "source": "legacy_alignment_review",
+                    "alignment_id": str(alignment.id),
+                    "alignment_status": payload.status,
+                    "notes": payload.notes or "",
+                    "brief_overview": alignment.brief.project_overview,
+                    "deliverables": alignment.brief.deliverables,
+                },
+            )
+            alignment.status = payload.status
+            alignment.version_number = snapshot.version_number
+            await self.db.commit()
+            await self.db.refresh(alignment)
+            return AlignmentRead.model_validate(alignment)
 
-        snapshot = ScopeVersion(
-            project_id=alignment.project_id,
-            brief_id=alignment.brief_id,
-            version_number=alignment.version_number,
-            version_snapshot={
-                "alignment_status": payload.status,
-                "notes": payload.notes or "",
-                "brief_overview": alignment.brief.project_overview,
-                "deliverables": alignment.brief.deliverables,
-            },
-        )
-        self.db.add(snapshot)
-        await self.db.commit()
-        await self.db.refresh(alignment)
-        return AlignmentRead.model_validate(alignment)
+        return await self.scope_version_service.run_with_version_retry(_op)

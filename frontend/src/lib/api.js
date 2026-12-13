@@ -11,11 +11,11 @@ export const API_BASE_URL =
  * Never reads or writes authentication tokens in localStorage or sessionStorage.
  */
 export async function apiFetch(path, options = {}) {
-  const { headers = {}, body, ...rest } = options;
+  const { headers = {}, body, credentials = 'include', ...rest } = options;
 
   const response = await fetch(`${API_BASE_URL}${path}`, {
     ...rest,
-    credentials: 'include',
+    credentials,
     headers: {
       'Content-Type': 'application/json',
       ...headers,

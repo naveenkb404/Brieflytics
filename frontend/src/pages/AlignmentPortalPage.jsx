@@ -14,6 +14,10 @@ import {
   Link2,
   Copy,
   Check,
+  ClipboardList,
+  MessageSquareCheck,
+  CheckSquare,
+  GitCommitHorizontal,
 } from 'lucide-react';
 import {
   PageHeader,
@@ -23,9 +27,22 @@ import {
   Textarea,
   Button,
 } from '../components/ui';
+import { ClarificationFormBuilder } from '../components/clarification/ClarificationFormBuilder';
+import { ClarificationReviewPanel } from '../components/clarification/ClarificationReviewPanel';
+import { ApprovedClarificationsPanel } from '../components/clarification/ApprovedClarificationsPanel';
+import { ScopeVersionHistoryPanel } from '../components/clarification/ScopeVersionHistoryPanel';
+import { ClarificationTraceabilityPanel } from '../components/clarification/ClarificationTraceabilityPanel';
 import { useBrief } from '../context/BriefContext';
 import { useToast } from '../context/ToastContext';
 import { apiFetch } from '../lib/api';
+import {
+  getClarificationTraceability,
+  listApprovedClarifications,
+  listClarificationAudit,
+  listClarificationForms,
+  listClarificationResponses,
+  listProjectScopeVersions,
+} from '../lib/clarificationApi';
 
 const AGREEMENT_STATUSES = [
   { label: 'awaiting_clarification', display: 'Awaiting Clarification', variant: 'amber' },
@@ -35,17 +52,59 @@ const AGREEMENT_STATUSES = [
 ];
 
 export function AlignmentPortalPage() {
-  const { activeProject, analysis, briefDoc, questions } = useBrief();
+  const { activeProject, analysis, briefDoc, questions, loadProjectWorkspace } = useBrief();
   const { showToast } = useToast();
 
   const [viewMode, setViewMode] = useState('client');
+  const [activeTab, setActiveTab] = useState('overview');
   const [alignments, setAlignments] = useState([]);
   const [versions, setVersions] = useState([]);
+  const [clarificationForms, setClarificationForms] = useState([]);
+  const [clarificationSubmissions, setClarificationSubmissions] = useState([]);
+  const [clarificationAudit, setClarificationAudit] = useState([]);
+  const [approvedClarifications, setApprovedClarifications] = useState([]);
+  const [scopeVersions, setScopeVersions] = useState([]);
+  const [traceability, setTraceability] = useState([]);
+  const [clarificationLoading, setClarificationLoading] = useState(false);
+  const [clarificationError, setClarificationError] = useState('');
   const [shareToken, setShareToken] = useState('');
   const [copiedToken, setCopiedToken] = useState(false);
   const [responses, setResponses] = useState({});
   const [submitting, setSubmitting] = useState(false);
   const [creatingLink, setCreatingLink] = useState(false);
+
+  const loadClarificationData = React.useCallback(async (projectId) => {
+    if (!projectId) return;
+    setClarificationLoading(true);
+    setClarificationError('');
+    try {
+      const [
+        formsRes,
+        responsesRes,
+        auditRes,
+        approvedRes,
+        versionsRes,
+        traceRes,
+      ] = await Promise.all([
+        listClarificationForms(projectId),
+        listClarificationResponses(projectId),
+        listClarificationAudit(projectId),
+        listApprovedClarifications(projectId),
+        listProjectScopeVersions(projectId),
+        getClarificationTraceability(projectId),
+      ]);
+      setClarificationForms(Array.isArray(formsRes) ? formsRes : []);
+      setClarificationSubmissions(Array.isArray(responsesRes) ? responsesRes : []);
+      setClarificationAudit(Array.isArray(auditRes) ? auditRes : []);
+      setApprovedClarifications(Array.isArray(approvedRes) ? approvedRes : []);
+      setScopeVersions(Array.isArray(versionsRes) ? versionsRes : []);
+      setTraceability(Array.isArray(traceRes) ? traceRes : []);
+    } catch (err) {
+      setClarificationError(err.message || 'Failed to load clarification data.');
+    } finally {
+      setClarificationLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
     if (!activeProject?.id) return;
@@ -57,15 +116,16 @@ export function AlignmentPortalPage() {
         setVersions(res?.versions || []);
       })
       .catch(() => {});
+    loadClarificationData(activeProject.id);
     return () => {
       active = false;
     };
-  }, [activeProject?.id]);
+  }, [activeProject?.id, loadClarificationData]);
 
-  if (!activeProject?.id || !briefDoc?.id) {
+  if (!activeProject?.id) {
     return (
       <GlassCard className="space-y-4 py-10 text-center">
-        <h2 className="text-lg font-semibold text-white">No Active Project Brief</h2>
+        <h2 className="text-lg font-semibold text-white">No Active Project</h2>
         <p className="text-sm text-slate-400">
           Analyze a project request first to open the Client Alignment Portal.
         </p>
@@ -234,6 +294,136 @@ export function AlignmentPortalPage() {
         <Badge variant={currentStatusMeta.variant}>{currentStatusMeta.display}</Badge>
       </GlassCard>
 
+      {/* Portal Section Tabs */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-white/[0.08] pb-3">
+        <button
+          type="button"
+          onClick={() => setActiveTab('overview')}
+          className={`inline-flex cursor-pointer items-center gap-2 rounded-xl px-4 py-2 text-xs font-medium transition ${
+            activeTab === 'overview'
+              ? 'border border-cyan-400/40 bg-cyan-500/15 text-cyan-200'
+              : 'border border-white/10 bg-white/[0.03] text-slate-300 hover:bg-white/[0.06]'
+          }`}
+        >
+          <Users className="h-3.5 w-3.5" />
+          <span>Overview &amp; Alignment</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('builder')}
+          className={`inline-flex cursor-pointer items-center gap-2 rounded-xl px-4 py-2 text-xs font-medium transition ${
+            activeTab === 'builder'
+              ? 'border border-cyan-400/40 bg-cyan-500/15 text-cyan-200'
+              : 'border border-white/10 bg-white/[0.03] text-slate-300 hover:bg-white/[0.06]'
+          }`}
+        >
+          <ClipboardList className="h-3.5 w-3.5" />
+          <span>Clarification Form Builder ({clarificationForms.length})</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('responses')}
+          className={`inline-flex cursor-pointer items-center gap-2 rounded-xl px-4 py-2 text-xs font-medium transition ${
+            activeTab === 'responses'
+              ? 'border border-cyan-400/40 bg-cyan-500/15 text-cyan-200'
+              : 'border border-white/10 bg-white/[0.03] text-slate-300 hover:bg-white/[0.06]'
+          }`}
+        >
+          <MessageSquareCheck className="h-3.5 w-3.5" />
+          <span>Client Responses &amp; Audit ({clarificationSubmissions.length})</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('approved')}
+          className={`inline-flex cursor-pointer items-center gap-2 rounded-xl px-4 py-2 text-xs font-medium transition ${
+            activeTab === 'approved'
+              ? 'border border-cyan-400/40 bg-cyan-500/15 text-cyan-200'
+              : 'border border-white/10 bg-white/[0.03] text-slate-300 hover:bg-white/[0.06]'
+          }`}
+        >
+          <CheckSquare className="h-3.5 w-3.5" />
+          <span>Approved &amp; Apply ({approvedClarifications.length})</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('versions')}
+          className={`inline-flex cursor-pointer items-center gap-2 rounded-xl px-4 py-2 text-xs font-medium transition ${
+            activeTab === 'versions'
+              ? 'border border-cyan-400/40 bg-cyan-500/15 text-cyan-200'
+              : 'border border-white/10 bg-white/[0.03] text-slate-300 hover:bg-white/[0.06]'
+          }`}
+        >
+          <History className="h-3.5 w-3.5" />
+          <span>Scope Versions ({scopeVersions.length})</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('traceability')}
+          className={`inline-flex cursor-pointer items-center gap-2 rounded-xl px-4 py-2 text-xs font-medium transition ${
+            activeTab === 'traceability'
+              ? 'border border-cyan-400/40 bg-cyan-500/15 text-cyan-200'
+              : 'border border-white/10 bg-white/[0.03] text-slate-300 hover:bg-white/[0.06]'
+          }`}
+        >
+          <GitCommitHorizontal className="h-3.5 w-3.5" />
+          <span>Traceability ({traceability.length})</span>
+        </button>
+      </div>
+
+      {activeTab === 'builder' ? (
+        <ClarificationFormBuilder
+          projectId={activeProject.id}
+          briefId={briefDoc?.id || null}
+          questions={questions}
+          requirements={analysis?.requirements || []}
+          forms={clarificationForms}
+          onFormsUpdated={(updatedForm, isReplace = false) => {
+            setClarificationForms((prev) =>
+              isReplace
+                ? prev.map((f) => (f.id === updatedForm.id ? updatedForm : f))
+                : [updatedForm, ...prev]
+            );
+          }}
+        />
+      ) : activeTab === 'responses' ? (
+        <ClarificationReviewPanel
+          submissions={clarificationSubmissions}
+          auditLogs={clarificationAudit}
+          forms={clarificationForms}
+          questions={questions}
+          requirements={analysis?.requirements || []}
+          loading={clarificationLoading}
+          onReviewCompleted={() => loadClarificationData(activeProject.id)}
+        />
+      ) : activeTab === 'approved' ? (
+        <ApprovedClarificationsPanel
+          approvedClarifications={approvedClarifications}
+          requirements={analysis?.requirements || []}
+          questions={questions}
+          loading={clarificationLoading}
+          error={clarificationError}
+          onApplied={async () => {
+            await Promise.all([
+              loadClarificationData(activeProject.id),
+              loadProjectWorkspace(activeProject.id),
+            ]);
+          }}
+        />
+      ) : activeTab === 'versions' ? (
+        <ScopeVersionHistoryPanel
+          versions={scopeVersions}
+          loading={clarificationLoading}
+          error={clarificationError}
+        />
+      ) : activeTab === 'traceability' ? (
+        <ClarificationTraceabilityPanel
+          traceability={traceability}
+          loading={clarificationLoading}
+          error={clarificationError}
+        />
+      ) : (
+        <>
+
       <div className="grid gap-6 lg:grid-cols-12">
         <GlassCard className="lg:col-span-8 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -396,6 +586,8 @@ export function AlignmentPortalPage() {
           </div>
         )}
       </GlassCard>
+        </>
+      )}
     </div>
   );
 }

@@ -6,6 +6,7 @@ from app.api.v1.endpoints import (
     auth,
     briefs,
     checklist,
+    clarification,
     intelligence,
     projects,
     questions,
@@ -33,4 +34,5 @@ api_router.include_router(briefs.router)
 api_router.include_router(checklist.router)
 api_router.include_router(questions.router)
 api_router.include_router(alignment.router)
+api_router.include_router(clarification.router)
 api_router.include_router(intelligence.router)

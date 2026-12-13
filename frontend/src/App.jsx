@@ -20,6 +20,7 @@ import { ScopeChangesPage } from './pages/ScopeChangesPage';
 import { SowGeneratorPage } from './pages/SowGeneratorPage';
 import { SavedBriefsPage } from './pages/SavedBriefsPage';
 import { AnalyticsPage } from './pages/AnalyticsPage';
+import { PublicClarificationPage } from './pages/PublicClarificationPage';
 
 export function App() {
   return (
@@ -35,6 +36,9 @@ export function App() {
                   <Route path="/about" element={<AboutPage />} />
                   <Route path="/signin" element={<SignInPage />} />
                 </Route>
+
+                {/* Public Standalone Client Clarification Form (No Auth Required) */}
+                <Route path="/clarify/:token" element={<PublicClarificationPage />} />
 
                 {/* Protected Workspace, Core Output & Advanced Routes */}
                 <Route

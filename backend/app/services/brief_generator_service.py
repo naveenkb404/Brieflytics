@@ -11,6 +11,7 @@ from app.schemas.brief import ChecklistItemRead, ProjectBriefRead
 from app.schemas.outputs import ChecklistProgressRead, GenerateBriefResponse
 from app.schemas.question import ClientQuestionRead
 from app.services.analysis_service import AnalysisService
+from app.services.scope_version_service import ScopeVersionService
 
 
 class BriefGeneratorService:
@@ -203,26 +204,20 @@ class BriefGeneratorService:
             self.db.add(question)
             question_models.append(question)
 
-        # Create baseline ScopeVersion snapshot
-        ver_count_stmt = (
-            select(func.count())
-            .select_from(ScopeVersion)
-            .where(ScopeVersion.project_id == project.id)
-        )
-        next_ver = (await self.db.execute(ver_count_stmt)).scalar_one() + 1
-
-        snapshot = ScopeVersion(
+        # Create baseline ScopeVersion snapshot via centralized versioning service
+        scope_version_service = ScopeVersionService(self.db)
+        await scope_version_service.create_next_version(
             project_id=project.id,
             brief_id=brief.id,
-            version_number=next_ver,
+            created_by_id=project.owner_id,
             version_snapshot={
+                "source": "brief_generation",
                 "project_overview": brief.project_overview,
                 "confirmed_deliverables": confirmed_deliverable_titles,
                 "confirmed_features": confirmed_features,
                 "unresolved_decisions": unresolved_list,
             },
         )
-        self.db.add(snapshot)
 
         await self.db.commit()
         await self.db.refresh(brief)

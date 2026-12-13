@@ -113,6 +113,8 @@ class ScopeVersionRead(BaseModel):
     id: uuid.UUID
     project_id: uuid.UUID
     brief_id: uuid.UUID
+    previous_version_id: uuid.UUID | None = None
+    created_by_id: uuid.UUID | None = None
     version_number: int
     version_snapshot: dict
     created_at: datetime
