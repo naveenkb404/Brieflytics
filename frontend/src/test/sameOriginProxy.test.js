@@ -111,4 +111,14 @@ describe('Same-Origin API Proxy & Configuration', () => {
     expect(viteConfigText).toContain("'/api'");
     expect(viteConfigText).toContain('http://localhost:8000');
   });
+
+  it('uses /api/v1/projects without trailing slash for collection list and create requests', () => {
+    const briefContextPath = path.resolve(__dirname, '../context/BriefContext.jsx');
+    const content = fs.readFileSync(briefContextPath, 'utf8');
+
+    expect(content).toContain("apiFetch('/api/v1/projects?skip=0&limit=50')");
+    expect(content).toContain("apiFetch('/api/v1/projects', {");
+    expect(content).not.toContain("'/api/v1/projects/'");
+    expect(content).not.toContain("'/api/v1/projects/?");
+  });
 });

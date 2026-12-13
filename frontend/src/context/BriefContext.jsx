@@ -183,7 +183,7 @@ export function BriefProvider({ children }) {
       clearWorkspaceState();
       return [];
     }
-    const res = await apiFetch('/api/v1/projects/?skip=0&limit=50');
+    const res = await apiFetch('/api/v1/projects?skip=0&limit=50');
     const items = res?.items || [];
     setProjects(items);
     if (items.length > 0 && !activeProject) {
@@ -206,7 +206,7 @@ export function BriefProvider({ children }) {
     const cleanName = (projectName || '').trim() || 'Untitled Project Brief';
 
     // 1. Create project owned by authenticated user
-    const project = await apiFetch('/api/v1/projects/', {
+    const project = await apiFetch('/api/v1/projects', {
       method: 'POST',
       body: {
         project_name: cleanName,
