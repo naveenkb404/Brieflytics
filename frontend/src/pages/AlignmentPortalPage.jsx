@@ -107,6 +107,7 @@ export function AlignmentPortalPage() {
   }, []);
 
   useEffect(() => {
+    setShareToken('');
     if (!activeProject?.id) return;
     let active = true;
     apiFetch(`/api/v1/projects/${activeProject.id}/alignment`)

@@ -13,22 +13,9 @@ export function AuthProvider({ children }) {
     try {
       const profile = await apiFetch('/api/v1/auth/me');
       setUser(profile);
-    } catch (err) {
-      if (err.status === 401) {
-        try {
-          const refreshed = await apiFetch('/api/v1/auth/refresh', {
-            method: 'POST',
-            body: {},
-          });
-          setUser(refreshed?.user || null);
-        } catch {
-          setUser(null);
-          setIsDemoSession(false);
-        }
-      } else {
-        setUser(null);
-        setIsDemoSession(false);
-      }
+    } catch {
+      setUser(null);
+      setIsDemoSession(false);
     } finally {
       setIsLoading(false);
     }
@@ -37,6 +24,17 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     restoreSession();
   }, [restoreSession]);
+
+  useEffect(() => {
+    const handleExpired = () => {
+      setUser(null);
+      setIsDemoSession(false);
+    };
+    window.addEventListener('briefready:session-expired', handleExpired);
+    return () => {
+      window.removeEventListener('briefready:session-expired', handleExpired);
+    };
+  }, []);
 
   const register = async (name, email, password) => {
     const res = await apiFetch('/api/v1/auth/register', {

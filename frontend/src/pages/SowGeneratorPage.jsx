@@ -52,7 +52,8 @@ export function SowGeneratorPage() {
   };
 
   useEffect(() => {
-    if (activeProject?.id && !sowDoc) {
+    setSowDoc(null);
+    if (activeProject?.id) {
       generateFromBackend();
     }
   }, [activeProject?.id]); // eslint-disable-line react-hooks/exhaustive-deps

@@ -25,6 +25,11 @@ export function ScopeChangesPage() {
   const [analyzing, setAnalyzing] = useState(false);
   const [copiedReply, setCopiedReply] = useState(false);
 
+  React.useEffect(() => {
+    setChangeResult(null);
+    setNewRequest('');
+  }, [activeProject?.id]);
+
   if (!activeProject?.id) {
     return (
       <GlassCard className="space-y-4 py-10 text-center">

@@ -341,3 +341,77 @@ def test_projects_and_submissions_no_307_redirect(api_env) -> None:
             assert sub_listed.json()["total"] == 1
 
     asyncio.run(_run())
+
+
+def test_brief_patch_with_cookie_auth_refresh_and_isolation(api_env) -> None:
+    """Verify Project Brief -> Save Changes works with HttpOnly cookies, refresh rotation, and ownership checks."""
+    async def _seed_brief(owner_id: uuid.UUID) -> uuid.UUID:
+        async with api_env() as db:
+            from app.models.project import Project
+            proj = Project(owner_id=owner_id, project_name="Brief Patch Project")
+            db.add(proj)
+            await db.flush()
+            brief = ProjectBrief(
+                project_id=proj.id,
+                project_overview="Initial overview",
+                timeline="To be confirmed",
+            )
+            db.add(brief)
+            await db.commit()
+            return brief.id
+
+    async def _run() -> None:
+        transport = httpx.ASGITransport(app=app)
+        origin = {"Origin": "https://www.brieflytics.xyz"}
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as c1, httpx.AsyncClient(
+            transport=transport, base_url="http://test"
+        ) as c2, httpx.AsyncClient(transport=transport, base_url="http://test") as anon:
+            r1 = await c1.post(
+                "/api/v1/auth/register",
+                headers=origin,
+                json={"name": "Owner", "email": "briefowner@brieflytics.io", "password": "StrongPassword123!"},
+            )
+            assert r1.status_code == 201
+            owner_id = uuid.UUID(r1.json()["user"]["id"])
+
+            r2 = await c2.post(
+                "/api/v1/auth/register",
+                headers=origin,
+                json={"name": "Other", "email": "briefother@brieflytics.io", "password": "StrongPassword123!"},
+            )
+            assert r2.status_code == 201
+
+            brief_id = await _seed_brief(owner_id)
+
+            # Unauthenticated PATCH -> 401
+            assert (
+                await anon.patch(
+                    f"/api/v1/briefs/{brief_id}",
+                    headers=origin,
+                    json={"project_overview": "Anon edit"},
+                )
+            ).status_code == 401
+
+            # Non-owner PATCH -> 403
+            assert (
+                await c2.patch(
+                    f"/api/v1/briefs/{brief_id}",
+                    headers=origin,
+                    json={"project_overview": "Intruder edit"},
+                )
+            ).status_code == 403
+
+            # Refresh cookies and PATCH /api/v1/briefs/{brief_id} -> 200 persisted
+            ref = await c1.post("/api/v1/auth/refresh", headers=origin)
+            assert ref.status_code == 200
+
+            saved = await c1.patch(
+                f"/api/v1/briefs/{brief_id}",
+                headers=origin,
+                json={"project_overview": "Saved via cookie auth", "timeline": "2027-05-01"},
+            )
+            assert saved.status_code == 200, saved.text
+            assert saved.json()["project_overview"] == "Saved via cookie auth"
+            assert saved.json()["timeline"] == "2027-05-01"
+
+    asyncio.run(_run())

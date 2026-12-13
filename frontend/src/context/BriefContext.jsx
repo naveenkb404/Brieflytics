@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { apiFetch } from '../lib/api';
 import { useAuth } from './AuthContext';
 
@@ -92,6 +92,7 @@ export function BriefProvider({ children }) {
   const [deliverables, setDeliverables] = useState([]);
   const [questions, setQuestions] = useState([]);
   const [workspaceLoading, setWorkspaceLoading] = useState(false);
+  const loadSeqRef = useRef(0);
 
   const clearWorkspaceState = useCallback(() => {
     setProjects([]);
@@ -106,14 +107,17 @@ export function BriefProvider({ children }) {
 
   const loadProjectWorkspace = useCallback(async (projectId) => {
     if (!projectId) return;
+    const seq = ++loadSeqRef.current;
     setWorkspaceLoading(true);
     try {
       const project = await apiFetch(`/api/v1/projects/${projectId}`);
+      if (seq !== loadSeqRef.current) return;
       setActiveProject(project);
 
       const subRes = await apiFetch(
         `/api/v1/submissions?project_id=${projectId}&skip=0&limit=1`
       );
+      if (seq !== loadSeqRef.current) return;
       const latestSub = subRes?.items?.[0] || null;
       setActiveSubmission(latestSub);
       setRequestText(latestSub?.original_request || '');
@@ -141,6 +145,7 @@ export function BriefProvider({ children }) {
         }
       }
 
+      if (seq !== loadSeqRef.current) return;
       setAnalysis(
         loadedAnalysis
           ? {
@@ -160,12 +165,15 @@ export function BriefProvider({ children }) {
 
       try {
         const brief = await apiFetch(`/api/v1/projects/${projectId}/brief`);
+        if (seq !== loadSeqRef.current) return;
         setBriefDoc(mapBriefDoc(brief));
         const clRes = await apiFetch(
           `/api/v1/briefs/${brief.id}/checklist?skip=0&limit=100`
         );
+        if (seq !== loadSeqRef.current) return;
         setDeliverables((clRes?.items || []).map(mapChecklistItem));
       } catch (err) {
+        if (seq !== loadSeqRef.current) return;
         if (err.status === 404) {
           setBriefDoc(EMPTY_BRIEF_DOC);
           setDeliverables([]);
@@ -174,7 +182,9 @@ export function BriefProvider({ children }) {
         }
       }
     } finally {
-      setWorkspaceLoading(false);
+      if (seq === loadSeqRef.current) {
+        setWorkspaceLoading(false);
+      }
     }
   }, []);
 
@@ -310,11 +320,15 @@ export function BriefProvider({ children }) {
     if (!briefDoc?.id) {
       throw new Error('No persisted project brief found.');
     }
-    const isUnresolved = /to be confirmed/i.test(title);
+    const trimmed = (title || '').trim();
+    if (!trimmed) {
+      throw new Error('Deliverable title cannot be empty.');
+    }
+    const isUnresolved = /to be confirmed/i.test(trimmed);
     const created = await apiFetch(`/api/v1/briefs/${briefDoc.id}/checklist`, {
       method: 'POST',
       body: {
-        title: title.trim(),
+        title: trimmed,
         is_completed: false,
         is_confirmed: !isUnresolved,
       },
@@ -336,10 +350,14 @@ export function BriefProvider({ children }) {
   };
 
   const editDeliverable = async (id, title) => {
-    const isUnresolved = /to be confirmed/i.test(title);
+    const trimmed = (title || '').trim();
+    if (!trimmed) {
+      throw new Error('Deliverable title cannot be empty.');
+    }
+    const isUnresolved = /to be confirmed/i.test(trimmed);
     const updated = await apiFetch(`/api/v1/checklist/${id}`, {
       method: 'PATCH',
-      body: { title: title.trim(), is_confirmed: !isUnresolved },
+      body: { title: trimmed, is_confirmed: !isUnresolved },
     });
     const mapped = mapChecklistItem(updated);
     setDeliverables((prev) => prev.map((d) => (d.id === id ? mapped : d)));

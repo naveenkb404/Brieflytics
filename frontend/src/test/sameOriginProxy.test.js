@@ -120,5 +120,81 @@ describe('Same-Origin API Proxy & Configuration', () => {
     expect(content).toContain("apiFetch('/api/v1/projects', {");
     expect(content).not.toContain("'/api/v1/projects/'");
     expect(content).not.toContain("'/api/v1/projects/?");
+    expect(content).toContain('`/api/v1/submissions?project_id=${projectId}&skip=0&limit=1`');
+    expect(content).toContain("apiFetch('/api/v1/submissions', {");
+    expect(content).not.toContain("'/api/v1/submissions/'");
+  });
+
+  it('automatically refreshes once on 401 and retries PATCH /api/v1/briefs/:id (single-flight)', async () => {
+    let briefCalls = 0;
+    let refreshCalls = 0;
+
+    global.fetch = vi.fn((url, opts = {}) => {
+      if (url === '/api/v1/auth/refresh' && opts.method === 'POST') {
+        refreshCalls += 1;
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          headers: new Headers({ 'content-type': 'application/json' }),
+          json: () => Promise.resolve({ user: { id: 'user-1' } }),
+        });
+      }
+      if (url === '/api/v1/briefs/brief-1' && opts.method === 'PATCH') {
+        briefCalls += 1;
+        if (briefCalls <= 2) {
+          return Promise.resolve({
+            ok: false,
+            status: 401,
+            headers: new Headers({ 'content-type': 'application/json' }),
+            json: () => Promise.resolve({ detail: 'Access token has expired.' }),
+          });
+        }
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          headers: new Headers({ 'content-type': 'application/json' }),
+          json: () => Promise.resolve({ id: 'brief-1', project_overview: 'Updated' }),
+        });
+      }
+      return Promise.reject(new Error(`Unexpected fetch: ${url}`));
+    });
+
+    const [r1, r2] = await Promise.all([
+      apiFetch('/api/v1/briefs/brief-1', { method: 'PATCH', body: { project_overview: 'Updated' } }),
+      apiFetch('/api/v1/briefs/brief-1', { method: 'PATCH', body: { project_overview: 'Updated' } }),
+    ]);
+
+    expect(refreshCalls).toBe(1);
+    expect(r1.project_overview).toBe('Updated');
+    expect(r2.project_overview).toBe('Updated');
+  });
+
+  it('dispatches briefready:session-expired when 401 refresh fails', async () => {
+    const expiredHandler = vi.fn();
+    window.addEventListener('briefready:session-expired', expiredHandler);
+
+    global.fetch = vi.fn((url) => {
+      if (url === '/api/v1/auth/refresh') {
+        return Promise.resolve({
+          ok: false,
+          status: 401,
+          headers: new Headers({ 'content-type': 'application/json' }),
+          json: () => Promise.resolve({ detail: 'Refresh expired' }),
+        });
+      }
+      return Promise.resolve({
+        ok: false,
+        status: 401,
+        headers: new Headers({ 'content-type': 'application/json' }),
+        json: () => Promise.resolve({ detail: 'Unauthorized' }),
+      });
+    });
+
+    await expect(
+      apiFetch('/api/v1/briefs/brief-1', { method: 'PATCH', body: {} })
+    ).rejects.toThrow(/Unauthorized/i);
+
+    expect(expiredHandler).toHaveBeenCalledTimes(1);
+    window.removeEventListener('briefready:session-expired', expiredHandler);
   });
 });
