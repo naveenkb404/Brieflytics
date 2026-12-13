@@ -9,6 +9,7 @@ import { ProtectedRoute } from '../components/auth/ProtectedRoute';
 import { PublicClarificationPage } from '../pages/PublicClarificationPage';
 import { ClarificationFormBuilder } from '../components/clarification/ClarificationFormBuilder';
 import { ClarificationReviewPanel } from '../components/clarification/ClarificationReviewPanel';
+import { SignInPage } from '../pages/SignInPage';
 
 function renderWithProviders(ui) {
   return render(
@@ -442,5 +443,45 @@ describe('Smart Client Clarification Workflow Frontend', () => {
     await waitFor(() => {
       expect(onReviewCompleted).toHaveBeenCalledTimes(1);
     });
+  });
+
+  it('renders Continue with Google on SignInPage and displays OAuth conflict error safely', async () => {
+    global.fetch = vi.fn(() =>
+      Promise.resolve({
+        ok: false,
+        status: 401,
+        headers: new Headers({ 'content-type': 'application/json' }),
+        json: () => Promise.resolve({ detail: 'Not authenticated' }),
+      })
+    );
+
+    render(
+      <ThemeProvider>
+        <ToastProvider>
+          <AuthProvider>
+            <MemoryRouter initialEntries={['/signin?error=account_exists_use_password']}>
+              <Routes>
+                <Route path="/signin" element={<SignInPage />} />
+              </Routes>
+            </MemoryRouter>
+          </AuthProvider>
+        </ToastProvider>
+      </ThemeProvider>
+    );
+
+    const assignMock = vi.fn();
+    Object.defineProperty(window, 'location', {
+      value: { ...window.location, assign: assignMock },
+      writable: true,
+    });
+
+    const googleButton = await screen.findByRole('button', { name: /continue with google/i });
+    expect(googleButton).toBeInTheDocument();
+    expect(
+      screen.getByText(/an account with this email already exists/i)
+    ).toBeInTheDocument();
+
+    fireEvent.click(googleButton);
+    expect(assignMock).toHaveBeenCalledWith('/api/v1/auth/google/login?next=%2Fworkspace');
   });
 });

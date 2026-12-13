@@ -1,4 +1,7 @@
-from fastapi import APIRouter, Body, Depends, HTTPException, Request, Response, status
+from urllib.parse import urlencode
+
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response, status
+from fastapi.responses import RedirectResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import (
@@ -17,6 +20,14 @@ from app.schemas.auth import (
     UserRegister,
 )
 from app.services.auth_service import AuthService
+from app.services.google_oauth_service import (
+    OAUTH_STATE_COOKIE_NAME,
+    OAUTH_STATE_TTL_MINUTES,
+    build_google_authorization_request,
+    exchange_code_for_tokens,
+    validate_google_oauth_state,
+    verify_google_id_token,
+)
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
@@ -137,3 +148,97 @@ async def logout(response: Response) -> dict[str, str]:
     """Clear HttpOnly authentication cookies."""
     _clear_auth_cookies(response)
     return {"message": "Logged out successfully."}
+
+
+def _clear_oauth_state_cookie(response: Response) -> None:
+    is_secure, samesite = _cookie_security_flags()
+    response.delete_cookie(
+        key=OAUTH_STATE_COOKIE_NAME,
+        path="/api/v1/auth/google",
+        secure=is_secure,
+        samesite=samesite,
+    )
+
+
+def _oauth_error_redirect(error_code: str) -> RedirectResponse:
+    query = urlencode({"error": error_code})
+    resp = RedirectResponse(
+        url=f"/signin?{query}",
+        status_code=status.HTTP_302_FOUND,
+    )
+    _clear_oauth_state_cookie(resp)
+    return resp
+
+
+@router.get("/google/login")
+async def google_login(
+    next: str | None = Query(default="/workspace"),
+) -> RedirectResponse:
+    """Start Google OAuth 2.0 Authorization Code + PKCE flow."""
+    try:
+        auth_url, signed_state_cookie = build_google_authorization_request(next)
+    except HTTPException:
+        return _oauth_error_redirect("google_auth_failed")
+    is_secure, samesite = _cookie_security_flags()
+    resp = RedirectResponse(url=auth_url, status_code=status.HTTP_302_FOUND)
+    resp.set_cookie(
+        key=OAUTH_STATE_COOKIE_NAME,
+        value=signed_state_cookie,
+        httponly=True,
+        secure=is_secure,
+        samesite=samesite,
+        path="/api/v1/auth/google",
+        max_age=OAUTH_STATE_TTL_MINUTES * 60,
+    )
+    return resp
+
+
+@router.get("/google/callback")
+async def google_callback(
+    request: Request,
+    code: str | None = Query(default=None),
+    state: str | None = Query(default=None),
+    error: str | None = Query(default=None),
+    db: AsyncSession = Depends(get_db),
+) -> RedirectResponse:
+    """Handle Google OAuth callback, verify state + PKCE + ID token, and issue session cookies."""
+    if error:
+        if error == "access_denied":
+            return _oauth_error_redirect("google_access_denied")
+        return _oauth_error_redirect("google_auth_failed")
+
+    if not code:
+        return _oauth_error_redirect("google_auth_failed")
+
+    raw_state_cookie = request.cookies.get(OAUTH_STATE_COOKIE_NAME)
+    try:
+        oauth_ctx = validate_google_oauth_state(raw_state_cookie, state)
+        token_payload = await exchange_code_for_tokens(
+            code=code, code_verifier=oauth_ctx["code_verifier"]
+        )
+        claims = await verify_google_id_token(
+            id_token=token_payload["id_token"],
+            expected_nonce=oauth_ctx["nonce"],
+        )
+        token_data = await AuthService(db).authenticate_google_user(
+            sub=str(claims.get("sub") or ""),
+            email=str(claims.get("email") or ""),
+            email_verified=claims.get("email_verified") is True,
+            name=claims.get("name"),
+        )
+    except HTTPException as exc:
+        if exc.status_code == status.HTTP_409_CONFLICT:
+            return _oauth_error_redirect("account_exists_use_password")
+        if exc.status_code == status.HTTP_403_FORBIDDEN:
+            return _oauth_error_redirect("google_email_unverified")
+        if "oauth state session expired" in str(exc.detail).lower():
+            return _oauth_error_redirect("oauth_state_expired")
+        return _oauth_error_redirect("google_auth_failed")
+
+    resp = RedirectResponse(
+        url=oauth_ctx["next"],
+        status_code=status.HTTP_302_FOUND,
+    )
+    _clear_oauth_state_cookie(resp)
+    _set_auth_cookies(resp, token_data)
+    return resp

@@ -2,6 +2,7 @@ import uuid
 
 import jwt
 from fastapi import HTTPException, status
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -38,7 +39,17 @@ class AuthService:
 
     async def login(self, payload: UserLogin) -> TokenResponse:
         user = await self.repo.get_by_email(payload.email.strip().lower())
-        if user is None or not verify_password(payload.password, user.hashed_password):
+        if user is None:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid email or password.",
+            )
+        if user.hashed_password is None:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="This account uses Google Sign-In. Please continue with Google.",
+            )
+        if not verify_password(payload.password, user.hashed_password):
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Invalid email or password.",
@@ -47,6 +58,77 @@ class AuthService:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="User account is inactive.",
+            )
+        return self._build_token_response(user)
+
+    async def authenticate_google_user(
+        self,
+        *,
+        sub: str,
+        email: str,
+        email_verified: bool,
+        name: str | None = None,
+    ) -> TokenResponse:
+        """Authenticate or create a Google OIDC user without unsafe auto-linking."""
+        if not email_verified:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Google account email address must be verified.",
+            )
+        clean_sub = (sub or "").strip()
+        clean_email = (email or "").strip().lower()
+        if not clean_sub or not clean_email:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Google account profile is missing required identifiers.",
+            )
+
+        existing_google = await self.repo.get_by_google_sub(clean_sub)
+        if existing_google is not None:
+            if not existing_google.is_active:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="User account is inactive.",
+                )
+            return self._build_token_response(existing_google)
+
+        existing_by_email = await self.repo.get_by_email(clean_email)
+        if existing_by_email is not None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="An account with this email already exists. Please sign in with your existing password.",
+            )
+
+        display_name = (name or clean_email.split("@")[0]).strip()[:120] or "BriefReady User"
+        try:
+            user = await self.repo.create(
+                name=display_name,
+                email=clean_email,
+                hashed_password=None,
+                auth_provider="google",
+                google_sub=clean_sub,
+            )
+        except IntegrityError:
+            await self.repo.db.rollback()
+            concurrent_google = await self.repo.get_by_google_sub(clean_sub)
+            if concurrent_google is not None:
+                if not concurrent_google.is_active:
+                    raise HTTPException(
+                        status_code=status.HTTP_403_FORBIDDEN,
+                        detail="User account is inactive.",
+                    )
+                return self._build_token_response(concurrent_google)
+
+            concurrent_email = await self.repo.get_by_email(clean_email)
+            if concurrent_email is not None:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="An account with this email already exists. Please sign in with your existing password.",
+                )
+
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Unable to complete Google sign-in due to an account conflict.",
             )
         return self._build_token_response(user)
 
@@ -61,7 +143,11 @@ class AuthService:
             )
 
         user = await self.repo.get_by_email(demo_email)
-        if user is None or not verify_password(demo_password, user.hashed_password):
+        if (
+            user is None
+            or user.hashed_password is None
+            or not verify_password(demo_password, user.hashed_password)
+        ):
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Configured judge demo account was not found or credentials are invalid.",

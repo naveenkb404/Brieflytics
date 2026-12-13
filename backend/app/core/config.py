@@ -23,6 +23,11 @@ class Settings(BaseSettings):
     DEMO_USER_EMAIL: str = ""
     DEMO_USER_PASSWORD: str = ""
 
+    # Google OAuth 2.0 / OpenID Connect (configured via backend environment variables only)
+    GOOGLE_CLIENT_ID: str = ""
+    GOOGLE_CLIENT_SECRET: str = ""
+    GOOGLE_REDIRECT_URI: str = ""
+
     # AI Provider
     AI_API_KEY: str = ""
     AI_MODEL: str = "gemini-2.5-flash"
