@@ -1,19 +1,23 @@
-const isLocalHost =
-  typeof window !== 'undefined' &&
-  (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
-
 export const API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL ||
-  (isLocalHost ? 'http://localhost:8000' : 'https://brieflytics.onrender.com');
+  import.meta.env.VITE_API_BASE_URL || '/api/v1';
+
+function buildApiUrl(path) {
+  if (path.startsWith('/api/v1')) {
+    if (API_BASE_URL === '/api/v1') return path;
+    return `${API_BASE_URL.replace(/\/+$/, '')}${path.slice('/api/v1'.length)}`;
+  }
+  const normalizedBase = API_BASE_URL.replace(/\/api\/v1\/?$/, '');
+  return `${normalizedBase}${path}`;
+}
 
 /**
- * Fetch wrapper configured for HttpOnly cookie sessions across localhost and production.
+ * Fetch wrapper configured for same-origin HttpOnly cookie sessions across localhost and production.
  * Never reads or writes authentication tokens in localStorage or sessionStorage.
  */
 export async function apiFetch(path, options = {}) {
   const { headers = {}, body, credentials = 'include', ...rest } = options;
 
-  const response = await fetch(`${API_BASE_URL}${path}`, {
+  const response = await fetch(buildApiUrl(path), {
     ...rest,
     credentials,
     headers: {

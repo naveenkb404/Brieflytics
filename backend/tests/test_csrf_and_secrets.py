@@ -104,10 +104,10 @@ def test_csrf_origin_referer_and_cookie_vs_bearer_policy(csrf_env, monkeypatch) 
             assert evil_login.status_code == 403
             assert evil_login.json()["error"]["type"] == "csrf_error"
 
-            # 2. Allowed Vercel Origin on demo-login -> 200 & sets HttpOnly cookies
+            # 2. Allowed canonical Origin (https://www.brieflytics.xyz) on demo-login -> 200 & sets HttpOnly cookies
             good_login = await client.post(
                 "/api/v1/auth/demo-login",
-                headers={"Origin": "https://brieflytics-gamma.vercel.app"},
+                headers={"Origin": "https://www.brieflytics.xyz"},
             )
             assert good_login.status_code == 200
             access_token = good_login.json()["access_token"]

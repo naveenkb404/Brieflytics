@@ -43,6 +43,8 @@ def get_allowed_origins() -> list[str]:
     ]
     raw = [
         settings.FRONTEND_URL,
+        "https://www.brieflytics.xyz",
+        "https://brieflytics.xyz",
         "https://brieflytics-gamma.vercel.app",
         "http://localhost:5173",
         "http://127.0.0.1:5173",

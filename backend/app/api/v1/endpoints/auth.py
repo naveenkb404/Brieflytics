@@ -27,8 +27,7 @@ def _cookie_security_flags() -> tuple[bool, str]:
         if settings.COOKIE_SECURE is not None
         else settings.ENVIRONMENT.lower() == "production"
     )
-    samesite = "none" if is_secure else "lax"
-    return is_secure, samesite
+    return is_secure, "lax"
 
 
 def _set_auth_cookies(response: Response, token_data: TokenResponse) -> None:

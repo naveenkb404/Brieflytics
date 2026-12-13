@@ -258,7 +258,7 @@ def test_demo_login_cookie_session_data_reuse_isolation_and_logout(
 def test_demo_login_production_cookie_attributes_and_https_me(
     demo_auth_env, monkeypatch
 ) -> None:
-    """Verify Secure + SameSite=none cookies in production and cookie-only /auth/me."""
+    """Verify Secure + HttpOnly + SameSite=lax cookies (no Domain) in production and cookie-only /auth/me + refresh."""
     session_factory = demo_auth_env
     demo_email = "prod-demo@brieflytics.io"
     demo_password = "ProdDemoPassword!99"
@@ -288,10 +288,10 @@ def test_demo_login_production_cookie_attributes_and_https_me(
         async with httpx.AsyncClient(transport=transport, base_url="https://testserver") as client:
             res = await client.post(
                 "/api/v1/auth/demo-login",
-                headers={"Origin": "https://brieflytics-gamma.vercel.app"},
+                headers={"Origin": "https://www.brieflytics.xyz"},
             )
             assert res.status_code == 200
-            assert res.headers.get("access-control-allow-origin") == "https://brieflytics-gamma.vercel.app"
+            assert res.headers.get("access-control-allow-origin") == "https://www.brieflytics.xyz"
             assert res.headers.get("access-control-allow-credentials") == "true"
 
             cookies = res.headers.get_list("set-cookie")
@@ -300,12 +300,14 @@ def test_demo_login_production_cookie_attributes_and_https_me(
 
             assert "HttpOnly" in access_cookie
             assert "Secure" in access_cookie
-            assert "SameSite=none" in access_cookie
+            assert "SameSite=lax" in access_cookie
+            assert "Domain=" not in access_cookie
             assert "Path=/" in access_cookie
 
             assert "HttpOnly" in refresh_cookie
             assert "Secure" in refresh_cookie
-            assert "SameSite=none" in refresh_cookie
+            assert "SameSite=lax" in refresh_cookie
+            assert "Domain=" not in refresh_cookie
             assert "Path=/api/v1/auth" in refresh_cookie
 
             # Cookie-only /auth/me without Authorization header
@@ -313,15 +315,27 @@ def test_demo_login_production_cookie_attributes_and_https_me(
             assert me.status_code == 200
             assert me.json()["email"] == demo_email
 
-            # Logout clears both cookies
+            # Refresh-token rotation works via HttpOnly refresh cookie
+            ref = await client.post(
+                "/api/v1/auth/refresh",
+                headers={"Origin": "https://www.brieflytics.xyz"},
+            )
+            assert ref.status_code == 200
+            ref_cookies = ref.headers.get_list("set-cookie")
+            assert any(c.startswith("briefready_access_token=") and "SameSite=lax" in c for c in ref_cookies)
+            assert any(c.startswith("briefready_refresh_token=") and "Path=/api/v1/auth" in c for c in ref_cookies)
+
+            # Logout clears both cookies with matching Secure, SameSite=lax, Path, and no Domain
             out = await client.post(
                 "/api/v1/auth/logout",
-                headers={"Origin": "https://brieflytics-gamma.vercel.app"},
+                headers={"Origin": "https://www.brieflytics.xyz"},
             )
             assert out.status_code == 200
             out_cookies = out.headers.get_list("set-cookie")
-            assert any(c.startswith("briefready_access_token=") and "Max-Age=0" in c for c in out_cookies)
-            assert any(c.startswith("briefready_refresh_token=") and "Max-Age=0" in c for c in out_cookies)
+            del_access = next(c for c in out_cookies if c.startswith("briefready_access_token="))
+            del_refresh = next(c for c in out_cookies if c.startswith("briefready_refresh_token="))
+            assert "Max-Age=0" in del_access and "Secure" in del_access and "SameSite=lax" in del_access and "Path=/" in del_access and "Domain=" not in del_access
+            assert "Max-Age=0" in del_refresh and "Secure" in del_refresh and "SameSite=lax" in del_refresh and "Path=/api/v1/auth" in del_refresh and "Domain=" not in del_refresh
 
             # Subsequent /auth/me is unauthorized
             me_after = await client.get("/api/v1/auth/me")
