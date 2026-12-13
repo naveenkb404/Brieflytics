@@ -280,3 +280,64 @@ def test_analysis_brief_checklist_and_questions_apis(api_env) -> None:
     assert q_resolve.status_code == 200
     assert q_resolve.json()["is_resolved"] is True
     assert asyncio.run(_req("POST", f"/api/v1/questions/{question_id}/resolve", token=t2)).status_code == 403
+
+
+def test_projects_and_submissions_no_307_redirect(api_env) -> None:
+    """Verify canonical non-trailing-slash collection routes do not emit 307 redirects."""
+    async def _run() -> None:
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(
+            transport=transport,
+            base_url="http://test",
+            follow_redirects=False,
+        ) as client:
+            # 1. Unauthenticated GET /api/v1/projects returns 401 directly (not 307)
+            unauth = await client.get("/api/v1/projects?skip=0&limit=50")
+            assert unauth.status_code == 401
+
+            # 2. Register & authenticate via HttpOnly cookie
+            reg = await client.post(
+                "/api/v1/auth/register",
+                headers={"Origin": "https://www.brieflytics.xyz"},
+                json={
+                    "name": "Redirect Tester",
+                    "email": "noredirect@brieflytics.io",
+                    "password": "StrongPassword123!",
+                },
+            )
+            assert reg.status_code == 201
+            assert "briefready_access_token" in client.cookies
+
+            # 3. POST /api/v1/projects -> 201 directly (no 307 redirect)
+            created = await client.post(
+                "/api/v1/projects",
+                headers={"Origin": "https://www.brieflytics.xyz"},
+                json={"project_name": "Direct Route Project", "description": "No 307"},
+            )
+            assert created.status_code == 201
+            project_id = created.json()["id"]
+
+            # 4. GET /api/v1/projects?skip=0&limit=50 -> 200 directly (no 307 redirect)
+            listed = await client.get("/api/v1/projects?skip=0&limit=50")
+            assert listed.status_code == 200
+            assert listed.json()["total"] == 1
+            assert listed.json()["items"][0]["id"] == project_id
+
+            # 5. Submissions collection also works without 307 redirect
+            sub_created = await client.post(
+                "/api/v1/submissions",
+                headers={"Origin": "https://www.brieflytics.xyz"},
+                json={
+                    "project_id": project_id,
+                    "original_request": "Build a direct-route test project without redirects.",
+                },
+            )
+            assert sub_created.status_code == 201
+
+            sub_listed = await client.get(
+                f"/api/v1/submissions?project_id={project_id}&skip=0&limit=1"
+            )
+            assert sub_listed.status_code == 200
+            assert sub_listed.json()["total"] == 1
+
+    asyncio.run(_run())

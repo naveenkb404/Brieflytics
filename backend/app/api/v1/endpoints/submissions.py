@@ -13,7 +13,8 @@ from app.services.submission_service import SubmissionService
 router = APIRouter(prefix="/submissions", tags=["Submissions"])
 
 
-@router.post("/", response_model=SubmissionRead, status_code=status.HTTP_201_CREATED)
+@router.post("", response_model=SubmissionRead, status_code=status.HTTP_201_CREATED)
+@router.post("/", response_model=SubmissionRead, status_code=status.HTTP_201_CREATED, include_in_schema=False)
 async def create_submission(
     payload: SubmissionCreate,
     current_user: User = Depends(get_current_user),
@@ -23,7 +24,8 @@ async def create_submission(
     return SubmissionRead.model_validate(submission)
 
 
-@router.get("/", response_model=PaginatedResponse[SubmissionRead])
+@router.get("", response_model=PaginatedResponse[SubmissionRead])
+@router.get("/", response_model=PaginatedResponse[SubmissionRead], include_in_schema=False)
 async def list_submissions(
     project_id: uuid.UUID | None = Query(default=None),
     skip: int = Query(default=0, ge=0),

@@ -13,7 +13,8 @@ from app.services.project_service import ProjectService
 router = APIRouter(prefix="/projects", tags=["Projects"])
 
 
-@router.post("/", response_model=ProjectRead, status_code=status.HTTP_201_CREATED)
+@router.post("", response_model=ProjectRead, status_code=status.HTTP_201_CREATED)
+@router.post("/", response_model=ProjectRead, status_code=status.HTTP_201_CREATED, include_in_schema=False)
 async def create_project(
     payload: ProjectCreate,
     current_user: User = Depends(get_current_user),
@@ -23,7 +24,8 @@ async def create_project(
     return ProjectRead.model_validate(project)
 
 
-@router.get("/", response_model=PaginatedResponse[ProjectRead])
+@router.get("", response_model=PaginatedResponse[ProjectRead])
+@router.get("/", response_model=PaginatedResponse[ProjectRead], include_in_schema=False)
 async def list_projects(
     skip: int = Query(default=0, ge=0),
     limit: int = Query(default=20, ge=1, le=100),
