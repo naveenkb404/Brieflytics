@@ -10,6 +10,8 @@ import { PublicClarificationPage } from '../pages/PublicClarificationPage';
 import { ClarificationFormBuilder } from '../components/clarification/ClarificationFormBuilder';
 import { ClarificationReviewPanel } from '../components/clarification/ClarificationReviewPanel';
 import { SignInPage } from '../pages/SignInPage';
+import { ProfileSettingsPage } from '../pages/ProfileSettingsPage';
+import { HeroSection } from '../components/landing/HeroSection';
 
 function renderWithProviders(ui) {
   return render(
@@ -483,5 +485,97 @@ describe('Smart Client Clarification Workflow Frontend', () => {
 
     fireEvent.click(googleButton);
     expect(assignMock).toHaveBeenCalledWith('/api/v1/auth/google/login?next=%2Fworkspace');
+  });
+
+  it('updates profile name and logs out from ProfileSettingsPage', async () => {
+    global.fetch = vi.fn((url, opts = {}) => {
+      const target = String(url);
+      if (target.endsWith('/api/v1/auth/me') && (!opts.method || opts.method === 'GET')) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          headers: new Headers({ 'content-type': 'application/json' }),
+          json: () =>
+            Promise.resolve({
+              id: 'u-1',
+              name: 'Alex Lin',
+              email: 'alex@brieflytics.io',
+              auth_provider: 'local',
+              avatar_url: null,
+              is_active: true,
+            }),
+        });
+      }
+      if (target.endsWith('/api/v1/auth/me') && opts.method === 'PATCH') {
+        const body = JSON.parse(opts.body);
+        expect(body.name).toBe('Alex Updated');
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          headers: new Headers({ 'content-type': 'application/json' }),
+          json: () =>
+            Promise.resolve({
+              id: 'u-1',
+              name: 'Alex Updated',
+              email: 'alex@brieflytics.io',
+              auth_provider: 'local',
+              avatar_url: null,
+              is_active: true,
+            }),
+        });
+      }
+      if (target.endsWith('/api/v1/auth/logout') && opts.method === 'POST') {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          headers: new Headers({ 'content-type': 'application/json' }),
+          json: () => Promise.resolve({ message: 'Logged out successfully.' }),
+        });
+      }
+      return Promise.reject(new Error(`Unexpected fetch: ${target}`));
+    });
+
+    render(
+      <ThemeProvider>
+        <ToastProvider>
+          <AuthProvider>
+            <MemoryRouter initialEntries={['/workspace/settings']}>
+              <Routes>
+                <Route path="/workspace/settings" element={<ProfileSettingsPage />} />
+                <Route path="/signin" element={<div>Sign In Destination</div>} />
+              </Routes>
+            </MemoryRouter>
+          </AuthProvider>
+        </ToastProvider>
+      </ThemeProvider>
+    );
+
+    const nameInput = await screen.findByDisplayValue('Alex Lin');
+    expect(nameInput).toBeInTheDocument();
+
+    fireEvent.change(nameInput, { target: { value: 'Alex Updated' } });
+    fireEvent.click(screen.getByRole('button', { name: /save changes/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Alex Updated')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /log out/i }));
+    expect(await screen.findByText('Sign In Destination')).toBeInTheDocument();
+  });
+
+  it('renders HeroSection 3D tiles cleanly in light mode', () => {
+    localStorage.setItem('briefready_theme', 'light');
+    render(
+      <ThemeProvider>
+        <MemoryRouter>
+          <HeroSection />
+        </MemoryRouter>
+      </ThemeProvider>
+    );
+
+    expect(screen.getByText(/Scope Clarity Index/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Evidence-Linked Insights/i })).toBeInTheDocument();
+    localStorage.removeItem('briefready_theme');
   });
 });

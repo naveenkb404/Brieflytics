@@ -20,6 +20,7 @@ import { ScopeChangesPage } from './pages/ScopeChangesPage';
 import { SowGeneratorPage } from './pages/SowGeneratorPage';
 import { SavedBriefsPage } from './pages/SavedBriefsPage';
 import { AnalyticsPage } from './pages/AnalyticsPage';
+import { ProfileSettingsPage } from './pages/ProfileSettingsPage';
 import { PublicClarificationPage } from './pages/PublicClarificationPage';
 
 export function App() {
@@ -58,6 +59,7 @@ export function App() {
                   <Route path="/sow" element={<SowGeneratorPage />} />
                   <Route path="/workspace/briefs" element={<SavedBriefsPage />} />
                   <Route path="/workspace/analytics" element={<AnalyticsPage />} />
+                  <Route path="/workspace/settings" element={<ProfileSettingsPage />} />
                 </Route>
 
                 {/* Fallback */}

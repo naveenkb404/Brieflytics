@@ -415,3 +415,103 @@ def test_brief_patch_with_cookie_auth_refresh_and_isolation(api_env) -> None:
             assert saved.json()["timeline"] == "2027-05-01"
 
     asyncio.run(_run())
+
+
+def test_profile_update_email_verification_and_avatar_upload(api_env) -> None:
+    """Verify PATCH /auth/me, email password verification & uniqueness, and secure avatar upload."""
+    async def _run() -> None:
+        transport = httpx.ASGITransport(app=app)
+        origin = {"Origin": "https://www.brieflytics.xyz"}
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as c1, httpx.AsyncClient(
+            transport=transport, base_url="http://test"
+        ) as c2:
+            r1 = await c1.post(
+                "/api/v1/auth/register",
+                headers=origin,
+                json={"name": "Alice Dev", "email": "alice.profile@brieflytics.io", "password": "StrongPassword123!"},
+            )
+            assert r1.status_code == 201
+
+            r2 = await c2.post(
+                "/api/v1/auth/register",
+                headers=origin,
+                json={"name": "Bob Dev", "email": "bob.profile@brieflytics.io", "password": "StrongPassword123!"},
+            )
+            assert r2.status_code == 201
+
+            # 1. Update display name
+            up_name = await c1.patch(
+                "/api/v1/auth/me",
+                headers=origin,
+                json={"name": "Alice Updated"},
+            )
+            assert up_name.status_code == 200
+            assert up_name.json()["name"] == "Alice Updated"
+            assert "hashed_password" not in up_name.json()
+
+            # 2. Email change without inbox verification -> 501 (never activates unverified email)
+            unverified_email = await c1.patch(
+                "/api/v1/auth/me",
+                headers=origin,
+                json={"email": "alice.new@brieflytics.io", "current_password": "StrongPassword123!"},
+            )
+            assert unverified_email.status_code == 501
+            assert (await c1.get("/api/v1/auth/me")).json()["email"] == "alice.profile@brieflytics.io"
+
+            # 3. Judge Demo account cannot modify profile name or avatar -> 403
+            from app.core.config import settings
+            orig_demo_email = settings.DEMO_USER_EMAIL
+            settings.DEMO_USER_EMAIL = "bob.profile@brieflytics.io"
+            try:
+                demo_patch = await c2.patch(
+                    "/api/v1/auth/me",
+                    headers=origin,
+                    json={"name": "Tampered Demo"},
+                )
+                assert demo_patch.status_code == 403
+                demo_avatar = await c2.post(
+                    "/api/v1/auth/me/avatar",
+                    headers=origin,
+                    files={"file": ("avatar.png", b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR", "image/png")},
+                )
+                assert demo_avatar.status_code == 403
+            finally:
+                settings.DEMO_USER_EMAIL = orig_demo_email
+
+            # 5. Reject SVG / spoofed image upload
+            bad_avatar = await c1.post(
+                "/api/v1/auth/me/avatar",
+                headers=origin,
+                files={"file": ("evil.svg", b"<svg onload=alert(1)></svg>", "image/svg+xml")},
+            )
+            assert bad_avatar.status_code == 400
+
+            # 6. Reject oversized PNG (> 512 KB)
+            big_png = b"\x89PNG\r\n\x1a\n" + (b"0" * (512 * 1024 + 10))
+            big_res = await c1.post(
+                "/api/v1/auth/me/avatar",
+                headers=origin,
+                files={"file": ("big.png", big_png, "image/png")},
+            )
+            assert big_res.status_code == 413
+
+            # 7. Accept valid PNG magic bytes and persist across GET /auth/me
+            valid_png = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"
+            ok_avatar = await c1.post(
+                "/api/v1/auth/me/avatar",
+                headers=origin,
+                files={"file": ("avatar.png", valid_png, "image/png")},
+            )
+            assert ok_avatar.status_code == 200
+            assert ok_avatar.json()["avatar_url"].startswith("data:image/png;base64,")
+
+            me_res = await c1.get("/api/v1/auth/me")
+            assert me_res.status_code == 200
+            assert me_res.json()["avatar_url"].startswith("data:image/png;base64,")
+
+            # 8. Delete avatar
+            del_res = await c1.delete("/api/v1/auth/me/avatar", headers=origin)
+            assert del_res.status_code == 200
+            assert del_res.json()["avatar_url"] is None
+
+    asyncio.run(_run())

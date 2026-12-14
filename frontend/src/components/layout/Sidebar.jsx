@@ -14,6 +14,7 @@ import {
   Flame,
   GitCompare,
   FileSignature,
+  Settings,
   X,
 } from 'lucide-react';
 import { Logo } from '../ui';
@@ -37,6 +38,7 @@ const ADVANCED_LINKS = [
 ];
 
 const SECONDARY_LINKS = [
+  { label: 'Profile & Settings', to: '/workspace/settings', icon: Settings },
   { label: 'Product Overview', to: '/about', icon: Info },
   { label: 'Landing Page', to: '/', icon: LayoutDashboard },
 ];
@@ -73,12 +75,12 @@ export function Sidebar({ isOpen, onClose }) {
       )}
 
       <aside
-        className={`fixed inset-y-0 left-0 z-50 flex w-64 flex-col border-r border-white/[0.08] bg-[#080d1d]/95 backdrop-blur-2xl transition-transform duration-300 ease-out lg:static lg:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-50 flex w-64 shrink-0 flex-col border-r border-white/[0.08] bg-[#080d1d]/95 backdrop-blur-2xl transition-transform duration-300 ease-out lg:static lg:translate-x-0 ${
           isOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
         {/* Top Brand */}
-        <div className="flex h-16 items-center justify-between border-b border-white/[0.06] px-5">
+        <div className="flex h-16 shrink-0 items-center justify-between border-b border-white/[0.06] px-5">
           <Link to="/" onClick={onClose}>
             <Logo showTagline size="sm" />
           </Link>
@@ -93,7 +95,7 @@ export function Sidebar({ isOpen, onClose }) {
         </div>
 
         {/* Navigation Groups */}
-        <div className="flex flex-1 flex-col justify-between overflow-y-auto px-3 py-5">
+        <div className="flex flex-1 flex-col justify-between overflow-y-auto px-3 py-5 lg:overflow-visible">
           <div className="space-y-6">
             <div>
               <p className="mb-2 px-3 text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-500">
@@ -163,8 +165,15 @@ export function Sidebar({ isOpen, onClose }) {
                     <NavLink
                       key={item.to}
                       to={item.to}
+                      end={item.to === '/'}
                       onClick={onClose}
-                      className="group flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-slate-400 transition-all duration-200 hover:bg-white/[0.05] hover:text-slate-100"
+                      className={({ isActive }) =>
+                        `group flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-all duration-200 ${
+                          isActive
+                            ? 'bg-gradient-to-r from-cyan-500/15 to-indigo-500/10 text-cyan-200 border border-cyan-400/25 shadow-sm'
+                            : 'text-slate-400 hover:bg-white/[0.05] hover:text-slate-100 border border-transparent'
+                        }`
+                      }
                     >
                       <Icon className="h-4 w-4 shrink-0" />
                       <span>{item.label}</span>
@@ -175,13 +184,25 @@ export function Sidebar({ isOpen, onClose }) {
             </div>
           </div>
 
-          {/* Bottom User / Sign Out Card */}
+          {/* Bottom User / Settings Card */}
           <div className="border-t border-white/[0.06] pt-4">
-            <div className="mb-3 rounded-xl border border-white/[0.06] bg-white/[0.03] p-3">
+            <Link
+              to="/workspace/settings"
+              onClick={onClose}
+              className="mb-3 block rounded-xl border border-white/[0.06] bg-white/[0.03] p-3 transition-colors hover:border-cyan-400/30 hover:bg-white/[0.06]"
+            >
               <div className="flex items-center gap-2.5">
-                <div className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-cyan-400 to-indigo-500 text-xs font-bold text-slate-950">
-                  {initials || 'BR'}
-                </div>
+                {user?.avatar_url ? (
+                  <img
+                    src={user.avatar_url}
+                    alt={displayName}
+                    className="h-8 w-8 shrink-0 rounded-full object-cover ring-1 ring-white/15"
+                  />
+                ) : (
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-cyan-400 to-indigo-500 text-xs font-bold text-slate-950">
+                    {initials || 'BR'}
+                  </div>
+                )}
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-xs font-semibold text-white">{displayName}</p>
                   <p className="truncate text-[11px] text-slate-400">
@@ -189,7 +210,7 @@ export function Sidebar({ isOpen, onClose }) {
                   </p>
                 </div>
               </div>
-            </div>
+            </Link>
             <button
               type="button"
               onClick={handleLogout}

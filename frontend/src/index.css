@@ -247,11 +247,8 @@ html.light textarea::placeholder {
   color: #94a3b8 !important;
 }
 
-/* Hero 3D Tiles in Light Mode */
-html.light .hero-3d-tile {
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.85), rgba(224, 231, 255, 0.72)) !important;
-  border-color: rgba(99, 102, 241, 0.25) !important;
-  box-shadow:
-    inset 1px 1px 0 rgba(255, 255, 255, 0.95),
-    0 24px 48px -15px rgba(79, 70, 229, 0.18) !important;
+/* Light-mode focus-ring offset */
+html.light button:focus-visible,
+html.light a:focus-visible {
+  --tw-ring-offset-color: #f1f5f9 !important;
 }

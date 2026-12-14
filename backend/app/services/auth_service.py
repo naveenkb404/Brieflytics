@@ -1,3 +1,5 @@
+import base64
+import re
 import uuid
 
 import jwt
@@ -15,7 +17,13 @@ from app.core.security import (
 )
 from app.models.user import User
 from app.repositories.user_repo import UserRepository
-from app.schemas.auth import TokenResponse, UserLogin, UserRead, UserRegister
+from app.schemas.auth import (
+    TokenResponse,
+    UserLogin,
+    UserProfileUpdate,
+    UserRead,
+    UserRegister,
+)
 
 
 class AuthService:
@@ -194,6 +202,108 @@ class AuthService:
                 detail="User account not found or inactive.",
             )
         return self._build_token_response(user)
+
+    @staticmethod
+    def _ensure_not_demo_user(user: User) -> None:
+        demo_email = (settings.DEMO_USER_EMAIL or "").strip().lower()
+        if demo_email and user.email.strip().lower() == demo_email:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="The Judge Demo profile cannot be modified.",
+            )
+
+    async def update_profile(
+        self, user: User, payload: UserProfileUpdate
+    ) -> UserRead:
+        """Update authenticated user's display name (rejects unverified email changes and Judge Demo)."""
+        self._ensure_not_demo_user(user)
+
+        if payload.name is not None:
+            clean_name = payload.name.strip()
+            if len(clean_name) < 2:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Display name must be at least 2 characters.",
+                )
+            user.name = clean_name
+
+        if payload.email is not None:
+            clean_email = payload.email.strip().lower()
+            if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", clean_email):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Please enter a valid email address.",
+                )
+            if clean_email != user.email:
+                if user.auth_provider != "local" or user.hashed_password is None:
+                    raise HTTPException(
+                        status_code=status.HTTP_403_FORBIDDEN,
+                        detail="Email address is managed by Google Sign-In and cannot be changed here.",
+                    )
+                raise HTTPException(
+                    status_code=status.HTTP_501_NOT_IMPLEMENTED,
+                    detail="Email address changes require inbox verification, which is not yet configured on this server.",
+                )
+
+        try:
+            await self.repo.db.commit()
+        except IntegrityError as exc:
+            await self.repo.db.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="An account with this email already exists.",
+            ) from exc
+        await self.repo.db.refresh(user)
+        return UserRead.model_validate(user)
+
+    async def update_avatar(
+        self, user: User, raw_bytes: bytes, content_type: str | None
+    ) -> UserRead:
+        """Validate raster image magic bytes & size (<= 512 KB) and store avatar."""
+        self._ensure_not_demo_user(user)
+        max_bytes = 512 * 1024
+        if not raw_bytes:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Profile photo file is empty.",
+            )
+        if len(raw_bytes) > max_bytes:
+            raise HTTPException(
+                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                detail="Profile photo must be 512 KB or smaller.",
+            )
+
+        detected_mime: str | None = None
+        if raw_bytes.startswith(b"\x89PNG\r\n\x1a\n"):
+            detected_mime = "image/png"
+        elif raw_bytes.startswith(b"\xff\xd8\xff"):
+            detected_mime = "image/jpeg"
+        elif len(raw_bytes) >= 12 and raw_bytes[:4] == b"RIFF" and raw_bytes[8:12] == b"WEBP":
+            detected_mime = "image/webp"
+
+        normalized_ct = (content_type or "").split(";")[0].strip().lower()
+        if normalized_ct == "image/jpg":
+            normalized_ct = "image/jpeg"
+
+        if detected_mime is None or (normalized_ct and normalized_ct != detected_mime):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Only PNG, JPEG, and WebP images are supported.",
+            )
+
+        encoded = base64.b64encode(raw_bytes).decode("ascii")
+        user.avatar_url = f"data:{detected_mime};base64,{encoded}"
+        await self.repo.db.commit()
+        await self.repo.db.refresh(user)
+        return UserRead.model_validate(user)
+
+    async def remove_avatar(self, user: User) -> UserRead:
+        """Clear the authenticated user's profile photo."""
+        self._ensure_not_demo_user(user)
+        user.avatar_url = None
+        await self.repo.db.commit()
+        await self.repo.db.refresh(user)
+        return UserRead.model_validate(user)
 
     @staticmethod
     def _build_token_response(user: User) -> TokenResponse:

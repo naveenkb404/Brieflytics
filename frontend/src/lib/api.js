@@ -44,15 +44,19 @@ async function refreshSessionOnce() {
  */
 export async function apiFetch(path, options = {}) {
   const { headers = {}, body, credentials = 'include', _retried = false, ...rest } = options;
+  const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
 
   const response = await fetch(buildApiUrl(path), {
     ...rest,
     credentials,
     headers: {
-      'Content-Type': 'application/json',
+      ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
       ...headers,
     },
-    body: body !== undefined && typeof body !== 'string' ? JSON.stringify(body) : body,
+    body:
+      body !== undefined && !isFormData && typeof body !== 'string'
+        ? JSON.stringify(body)
+        : body,
   });
 
   if (

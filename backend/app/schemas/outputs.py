@@ -137,6 +137,8 @@ class RiskIssueItem(BaseModel):
     title: str
     priority: Literal["HIGH", "MEDIUM", "LOW"]
     explanation: str
+    requirement_id: uuid.UUID | None = None
+    source_excerpt: str | None = None
 
 
 class ScopeIntelligenceResponse(BaseModel):

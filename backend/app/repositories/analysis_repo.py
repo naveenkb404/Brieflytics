@@ -4,7 +4,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.models.analysis import AnalysisResult, Requirement
+from app.models.analysis import AnalysisResult, Requirement, RequirementClassification
 from app.models.submission import ContentSubmission
 from app.schemas.analysis import StructuredAnalysisPayload
 
@@ -73,6 +73,29 @@ class AnalysisRepository:
     ) -> Requirement:
         for key, value in updates.items():
             setattr(requirement, key, value)
+        if "classification" in updates and requirement.analysis is not None:
+            await self.db.flush()
+            reqs = list(
+                (
+                    await self.db.execute(
+                        select(Requirement).where(
+                            Requirement.analysis_id == requirement.analysis_id
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            requirement.analysis.total_requirements = len(reqs)
+            requirement.analysis.confirmed_count = sum(
+                1 for r in reqs if r.classification == RequirementClassification.CONFIRMED
+            )
+            requirement.analysis.unclear_count = sum(
+                1 for r in reqs if r.classification == RequirementClassification.UNCLEAR
+            )
+            requirement.analysis.missing_count = sum(
+                1 for r in reqs if r.classification == RequirementClassification.MISSING
+            )
         await self.db.commit()
         await self.db.refresh(requirement)
         return requirement

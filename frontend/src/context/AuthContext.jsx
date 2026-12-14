@@ -65,6 +65,34 @@ export function AuthProvider({ children }) {
     return res.user;
   };
 
+  const updateProfile = async (payload) => {
+    const updatedUser = await apiFetch('/api/v1/auth/me', {
+      method: 'PATCH',
+      body: payload,
+    });
+    setUser(updatedUser);
+    return updatedUser;
+  };
+
+  const uploadAvatar = async (file) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    const updatedUser = await apiFetch('/api/v1/auth/me/avatar', {
+      method: 'POST',
+      body: formData,
+    });
+    setUser(updatedUser);
+    return updatedUser;
+  };
+
+  const removeAvatar = async () => {
+    const updatedUser = await apiFetch('/api/v1/auth/me/avatar', {
+      method: 'DELETE',
+    });
+    setUser(updatedUser);
+    return updatedUser;
+  };
+
   const logout = async () => {
     try {
       await apiFetch('/api/v1/auth/logout', { method: 'POST' });
@@ -88,6 +116,9 @@ export function AuthProvider({ children }) {
         demoLogin,
         logout,
         restoreSession,
+        updateProfile,
+        uploadAvatar,
+        removeAvatar,
       }}
     >
       {children}

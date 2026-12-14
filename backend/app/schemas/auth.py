@@ -25,9 +25,17 @@ class UserRead(BaseModel):
     id: uuid.UUID
     name: str
     email: str
+    auth_provider: str = "local"
+    avatar_url: str | None = None
     is_active: bool
     created_at: datetime
     updated_at: datetime
+
+
+class UserProfileUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=120)
+    email: str | None = Field(default=None, min_length=5, max_length=255)
+    current_password: str | None = Field(default=None, min_length=1, max_length=128)
 
 
 class TokenResponse(BaseModel):

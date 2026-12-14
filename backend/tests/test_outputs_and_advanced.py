@@ -253,7 +253,7 @@ def test_generate_brief_alignment_intelligence_scope_change_and_sow(full_env) ->
     assert align_create_2.status_code == 201
     assert asyncio.run(_http("GET", f"/api/v1/alignment/{raw_token}")).status_code == 403
 
-    # PART 5: Scope Intelligence
+    # PART 5: Scope Intelligence & Requirement Resolution Sync
     intel = asyncio.run(
         _http("GET", f"/api/v1/projects/{project_id}/scope-intelligence", token=t1)
     )
@@ -264,6 +264,46 @@ def test_generate_brief_alignment_intelligence_scope_change_and_sow(full_env) ->
     assert intel_data["overall_risk_score"] > 0
     assert len(intel_data["risk_categories"]) >= 4
     assert len(intel_data["recommended_actions"]) >= 1
+    assert all(issue.get("requirement_id") is not None for issue in intel_data["identified_issues"])
+
+    # Resolving an UNCLEAR requirement reduces risk score and removes it from identified_issues;
+    # reclassifying it to CONFIRMED also updates AnalysisResult counts.
+    reqs = asyncio.run(
+        _http("GET", f"/api/v1/analysis/{analysis_id}/requirements", token=t1)
+    ).json()["items"]
+    unclear_req = next(r for r in reqs if r["classification"] == "UNCLEAR")
+    patch_res = asyncio.run(
+        _http(
+            "PATCH",
+            f"/api/v1/requirements/{unclear_req['id']}",
+            token=t1,
+            json={"is_resolved": True},
+        )
+    )
+    assert patch_res.status_code == 200
+    intel_after_resolve = asyncio.run(
+        _http("GET", f"/api/v1/projects/{project_id}/scope-intelligence", token=t1)
+    ).json()
+    assert intel_after_resolve["overall_risk_score"] < intel_data["overall_risk_score"]
+    assert all(
+        issue["requirement_id"] != unclear_req["id"]
+        for issue in intel_after_resolve["identified_issues"]
+    )
+
+    reclassify_res = asyncio.run(
+        _http(
+            "PATCH",
+            f"/api/v1/requirements/{unclear_req['id']}",
+            token=t1,
+            json={"classification": "CONFIRMED"},
+        )
+    )
+    assert reclassify_res.status_code == 200
+    updated_analysis = asyncio.run(
+        _http("GET", f"/api/v1/analysis/{analysis_id}", token=t1)
+    ).json()
+    assert updated_analysis["unclear_count"] == 0
+    assert updated_analysis["confirmed_count"] == 3
 
     # PART 6: Scope Creep Guardian
     sc_res = asyncio.run(

@@ -106,8 +106,16 @@ class ScopeIntelligenceService:
         await self.project_service.get_owned_project(project_id, owner_id)
         brief, reqs, questions, _ = await self._get_latest_project_context(project_id)
 
-        missing = [r for r in reqs if r.classification == RequirementClassification.MISSING]
-        unclear = [r for r in reqs if r.classification == RequirementClassification.UNCLEAR]
+        missing = [
+            r
+            for r in reqs
+            if r.classification == RequirementClassification.MISSING and not r.is_resolved
+        ]
+        unclear = [
+            r
+            for r in reqs
+            if r.classification == RequirementClassification.UNCLEAR and not r.is_resolved
+        ]
         high_unresolved_q = [
             q for q in questions if not q.is_resolved and q.priority.upper() == "HIGH"
         ]
@@ -183,6 +191,8 @@ class ScopeIntelligenceService:
                     title=f"Missing: {r.title}",
                     priority="HIGH" if r.priority.upper() == "HIGH" else "MEDIUM",
                     explanation=r.explanation or "Information was not provided in the client request.",
+                    requirement_id=r.id,
+                    source_excerpt=r.source_excerpt,
                 )
             )
         for r in unclear:
@@ -191,6 +201,8 @@ class ScopeIntelligenceService:
                     title=f"Unclear: {r.title}",
                     priority="MEDIUM",
                     explanation=r.explanation or "Subjective or underspecified wording needs clarification.",
+                    requirement_id=r.id,
+                    source_excerpt=r.source_excerpt,
                 )
             )
 

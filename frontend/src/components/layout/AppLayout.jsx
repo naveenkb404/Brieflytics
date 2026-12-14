@@ -11,12 +11,12 @@ export function AppLayout({ children }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   return (
-    <div className="flex min-h-screen bg-[#060914] text-slate-100">
+    <div className="flex min-h-screen bg-[#060914] text-slate-100 overflow-x-clip">
       <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
 
       <div className="flex min-w-0 flex-1 flex-col">
-        {/* Top Workspace Bar */}
-        <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-white/[0.06] bg-[#060914]/80 px-4 backdrop-blur-xl sm:px-6 lg:px-8">
+        {/* Top Workspace Bar — scrolls naturally alongside workspace */}
+        <header className="relative z-30 flex h-16 shrink-0 items-center justify-between border-b border-white/[0.06] bg-[#060914]/80 px-4 backdrop-blur-xl sm:px-6 lg:px-8">
           <div className="flex items-center gap-3">
             <button
               type="button"

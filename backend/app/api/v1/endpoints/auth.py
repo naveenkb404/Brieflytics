@@ -1,6 +1,6 @@
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response, status
+from fastapi import APIRouter, Body, Depends, File, HTTPException, Query, Request, Response, UploadFile, status
 from fastapi.responses import RedirectResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -16,6 +16,7 @@ from app.schemas.auth import (
     RefreshTokenRequest,
     TokenResponse,
     UserLogin,
+    UserProfileUpdate,
     UserRead,
     UserRegister,
 )
@@ -118,6 +119,36 @@ async def demo_login(
 async def get_me(current_user: User = Depends(get_current_user)) -> UserRead:
     """Return the authenticated user's profile."""
     return UserRead.model_validate(current_user)
+
+
+@router.patch("/me", response_model=UserRead)
+async def update_me(
+    payload: UserProfileUpdate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> UserRead:
+    """Update the authenticated user's display name or verified email."""
+    return await AuthService(db).update_profile(current_user, payload)
+
+
+@router.post("/me/avatar", response_model=UserRead)
+async def upload_my_avatar(
+    file: UploadFile = File(...),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> UserRead:
+    """Upload and validate a profile photo (PNG, JPEG, or WebP, max 512 KB)."""
+    raw_bytes = await file.read(512 * 1024 + 1)
+    return await AuthService(db).update_avatar(current_user, raw_bytes, file.content_type)
+
+
+@router.delete("/me/avatar", response_model=UserRead)
+async def delete_my_avatar(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> UserRead:
+    """Remove the authenticated user's profile photo."""
+    return await AuthService(db).remove_avatar(current_user)
 
 
 @router.post("/refresh", response_model=TokenResponse)
